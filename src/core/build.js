@@ -38,8 +38,9 @@ export const LODS = [
 
 // Пороги выбора представления, в пикселях на экране
 export const PX = {
-  tube: 2.2,        // радиус оси меньше — лента к камере (2 треугольника на отрезок)
-  thin: 4.5,        // то же для черешков, цветоножек и плодоножек (по средней толщине)
+  tube: 5,          // радиус оси меньше — лента к камере (2 треугольника на отрезок)
+  thin: 5,          // то же для черешков, цветоножек и плодоножек (по средней толщине)
+  thinLen: 4,       // черешок короче — не рисуем (его закрывают лист и стебель)
   min: 0.6,         // орган меньше — не рисуем вовсе
   leafCluster: 5,   // лист короче — уходит в облако листвы
   cell: 15,         // размер ячейки облака листвы
@@ -340,7 +341,7 @@ function buildAxis(ctx, o, P0, d0, n0, rMax, fxBase) {
     const T = { cs: pick(cs, keep), ts: pick(ts, keep), ns: pick(ns, keep), bs: pick(bs, keep), rads: pick(rads, keep),
       cols: pick(cols, keep), fx: pick(fx, keep), arcs: pick(arcs, keep) };
     if (rPx < PX.tube) {
-      if (arc * pxm >= 1.5) emitRibbon(B, T.cs, T.ts, T.rads, T.cols, T.fx, T.arcs, o.rnd);
+      if (arc * pxm >= 1.5 && rPx >= 0.3) emitRibbon(B, T.cs, T.ts, T.rads, T.cols, T.fx, T.arcs, o.rnd);
     } else {
       let radial = ringSegs(rPx, err, 3, 24);
       if (realRibs) radial = Math.max(radial, o.ribs * (ribDepthPx > 25 ? 4 : 3));
@@ -365,6 +366,7 @@ function buildAxis(ctx, o, P0, d0, n0, rMax, fxBase) {
     return { p: pp, t: tgv, n: nv, b: cross(tgv, nv), r: lerp(rads[i0], rads[i1], t), fx: lerp(fx[i0], fx[i1], t) };
   };
   const capped = m === n && capH > 0;
+  const tiny = new Map();   // крохотные плоды-карточки по частям: сольются в одну карточку (колос вдали)
   for (const kd of o.kids) {
     if (kd.seg >= m || age <= kd.o.birth) continue;
     const at = sampleAt(kd.seg, kd.frac);
@@ -390,10 +392,40 @@ function buildAxis(ctx, o, P0, d0, n0, rMax, fxBase) {
         // лепестки не протыкают родителя, если родитель — крупное тело (кактус), а не стебелёк
         buildFlower(ctx, kd.o, fb, dir, rT, at.fx, at.r > kd.o.size * 0.4 ? surfN : null); break;
       }
-      case 'fruit': buildFruit(ctx, kd.o, base || madd(at.p, O, sr * 0.9), dir, at.fx); break;
+      case 'fruit': {
+        const fb = base || madd(at.p, O, sr * 0.9);
+        const t = tinyFruitSize(ctx, kd.o);
+        if (!t) { buildFruit(ctx, kd.o, fb, dir, at.fx); break; }
+        let e = tiny.get(kd.o.pi);
+        const c = madd(fb, dir, t.H / 2);
+        if (!e) { e = { n: 0, sum: [0, 0, 0], first: c, last: c, dir, H: 0, W: 0, col: [0, 0, 0], fx: 0, o: kd.o }; tiny.set(kd.o.pi, e); }
+        e.n++; e.sum = add(e.sum, c); e.last = c; e.H = Math.max(e.H, t.H); e.W = Math.max(e.W, t.W);
+        e.col = add(e.col, t.col); e.fx += at.fx;
+        break;
+      }
       case 'spines': buildSpines(ctx, kd.o, base || madd(at.p, O, sr), base ? surfN : dir, A, at.fx); break;
     }
   }
+  // колос вдали: одна вытянутая карточка вдоль всех его крохотных колосков
+  for (const e of tiny.values()) {
+    const ax = sub(e.last, e.first), span = vlen(ax);
+    const halfH = span / 2 + e.H / 2, halfW = e.W * 1.5;
+    if (Math.max(halfW, halfH) * pxm < PX.min) continue;
+    B.part = e.o.pi;
+    emitSprite(B, mul(e.sum, 1 / e.n), span > 1e-6 ? mul(ax, 1 / span) : e.dir, halfW, halfH, mul(e.col, 1 / e.n),
+      SPR.BERRY + AXIAL, 0, e.o.awnCol, 0, e.o.rnd, e.fx / e.n, 0);
+  }
+}
+// плод-карточка меньше полутора пикселей: вернёт его размеры (для слияния), иначе null
+function tinyFruitSize(ctx, o) {
+  if (ctx.measure) return null;
+  const spike = o.grains > 1 || o.awn > 0;
+  if (!spike && o.point < 0.25) return null;            // импостеры и так по 2 треугольника
+  const g = grow(ctx.age, o.birth, o.dur), R = o.size * Math.pow(g, 0.9);
+  const W = spike ? R / (0.36 + 0.12 / Math.max(1, o.grains)) : R;
+  if (W * ctx.pxm >= 1.5) return null;
+  const rip = grow(ctx.age, o.ripenStart, o.ripenDur);
+  return { W, H: 2 * R * o.elong * (1 + (spike ? o.awn * smooth(g * 1.2) * 0.5 : 0)), col: mixC(o.unripe, o.ripe, clamp01(rip * 1.15 - 0.08)) };
 }
 
 // как рисовать пучок колючек на этом уровне
@@ -411,20 +443,22 @@ function areoleParams(ctx, o, cur) {
 }
 
 // ---------- облака листвы: мелкие листья копятся по ячейкам и рисуются карточками ----------
-function addFoliage(ctx, p, len, col, light, fb, pi) {
+function addFoliage(ctx, p, len, area, col, light, fb, pi) {
   const c = ctx.cell;
   const key = Math.floor(p[0] / c) + ',' + Math.floor(p[1] / c) + ',' + Math.floor(p[2] / c);
   let e = ctx.foliage.get(key);
-  if (!e) { e = { p: [0, 0, 0], n: 0, len: 0, col: [0, 0, 0], light: [0, 0, 0], fb: 0, pi }; ctx.foliage.set(key, e); }
-  e.p = add(e.p, p); e.n++; e.len += len; e.col = add(e.col, col); e.light = add(e.light, light); e.fb += fb;
+  if (!e) { e = { p: [0, 0, 0], n: 0, len: 0, area: 0, col: [0, 0, 0], light: [0, 0, 0], fb: 0, pi }; ctx.foliage.set(key, e); }
+  e.p = add(e.p, p); e.n++; e.len += len; e.area += area; e.col = add(e.col, col); e.light = add(e.light, light); e.fb += fb;
 }
 function emitFoliage(ctx) {
   const B = ctx.B;
   for (const [key, e] of ctx.foliage) {
     const inv = 1 / e.n, len = e.len * inv;
-    const R = Math.max(ctx.cell * 0.6, len * 0.75);
-    const leaves = clamp(Math.round(2 + e.n * 1.3), 3, 12);
-    const ls = clamp(len / (1.02 * R), 0.2, 2.18);
+    const R = Math.max(ctx.cell * 0.7, len * 0.75);
+    const leaves = clamp(Math.round(3 + e.n * 1.5), 4, 12);
+    // густота: настоящая площадь листьев в ячейке против площади карточки — густая крона рисуется сплошной шапкой
+    const cover = Math.min(1, e.area / (Math.PI * R * R));
+    const ls = clamp(Math.max(len / (1.02 * R), Math.sqrt(cover * Math.PI / leaves) / 0.51), 0.2, 2.18);
     B.part = e.pi;
     emitSprite(B, mul(e.p, inv), null, R, R, mul(e.col, inv), SPR.FOLIAGE, leaves + (ls - 0.2) / 2,
       mul(e.light, inv), 0, (hashStr(key) % 997) / 997, e.fb * inv, 0.4);
@@ -437,7 +471,7 @@ function thinTube(ctx, cs, ts, n0, rads, col, fx, rnd, cap) {
   let rMaxPx = 0, rSum = 0, len = 0;
   for (let j = 0; j < cs.length; j++) { rMaxPx = Math.max(rMaxPx, rads[j] * pxm); rSum += rads[j]; if (j) len += vlen(sub(cs[j], cs[j - 1])); }
   if (ctx.measure) { for (let j = 0; j < cs.length; j++) B.grow(cs[j], rads[j]); return; }
-  if (len * pxm < 1.2) return;
+  if (len * pxm < PX.thinLen) return;
   const cols = cs.map(() => col), arcs = [0];
   for (let j = 1; j < cs.length; j++) arcs.push(arcs[j - 1] + vlen(sub(cs[j], cs[j - 1])));
   if (rSum / cs.length * pxm < PX.thin) { emitRibbon(B, cs, ts, rads, cols, fx, arcs, rnd); return; }
@@ -478,7 +512,7 @@ function buildLeaf(ctx, o, nodeP, stemR, A, O, angle, fxBase) {
   const pl = total * o.petiole;
   const pr = Math.min(o.petioleWidth, stemR * 0.42) * Math.sqrt(g);
   let bladeStart = start;
-  if (pl > 1e-4 && pr > 1e-5) {
+  if (pl > 1e-4 && pr > 1e-5 && !(o.cluster > 1 && pl * pxm < 25)) {
     // черешок выходит из стебля почти вдоль него и плавно отгибается к листу
     const pEnd = madd(start, dir, pl + stemR * 0.6);
     const span = vlen(sub(pEnd, start));
@@ -497,19 +531,30 @@ function buildLeaf(ctx, o, nodeP, stemR, A, O, angle, fxBase) {
   const young = clamp01((1 - g) * 0.8 + o.tint);
   const baseCol = mixC(o.col, o.young, young);
   const fxLeaf = u => [fxBase + (pl + u * bl) * o.sway * 0.3, u * o.sway];
-  // мелкий лист — в облако листвы
-  if (lenPx < PX.leafCluster) {
-    addFoliage(ctx, madd(bladeStart, dir, bl * 0.5), bl, baseCol, o.light, fxLeaf(0.5)[0], o.pi);
+  // мелкий лист (или веточка-карточка, чьи листочки уже мельче ~4 px) — в облако листвы
+  if (lenPx < PX.leafCluster * (o.cluster > 1 ? 2.8 : 1)) {
+    addFoliage(ctx, madd(bladeStart, dir, bl * 0.5), bl, bl * wid * 1.3 * (o.cluster > 1 ? 0.8 : 1), baseCol, o.light, fxLeaf(0.5)[0], o.pi);
     return;
   }
   const round = clamp((o.thickness - 0.06) / 0.14, 0, 1);
   const bend = o.droop * smooth(g);
   const fold = lerp(1.3, o.fold, smooth(g * 1.1)) * (1 - round * 0.7);
   const curl = o.curl * smooth(g);
+  // веточка-карточка: шейдер рисует на ней o.cluster листочков
+  if (o.cluster > 1) {
+    emitBladeStrip(B, bladeStart, dir, side0, {
+      rows: arcSegs(lenPx, Math.abs(bend) + Math.abs(o.twist * g) * 0.5, err * 2.5, 5), cols: 2, full: true,
+      len: bl, wid, bend, bendPow: 1.4, lateral: o.lateral * g, twist: o.twist * g,
+      fx: fxLeaf, rnd: o.rnd, color: (u, v, under) => mixC(baseCol, o.light, (1 - u) * 0.1 + (under ? 0.3 : 0)),
+      sh: [o.cluster + clamp(o.widest, 0.15, 0.85), bl / Math.max(wid, 1e-5), o.teethCode, 0.36],
+      sh2: [o.shapeB, 6 + Math.min(0.99, o.wave * 0.9), 0, o.veins],
+    });
+    return;
+  }
   let rows = arcSegs(lenPx, Math.abs(bend) + Math.abs(o.lateral * g) + Math.abs(o.twist * g) * 0.5, err, 10);
   // волна края: крупной геометрией — только когда рядов хватает; мелкую рябь рисует шейдер
   let wave = o.wave * 0.6 * smooth(g);
-  if (wave * widPx > 3 && lenPx > 80) rows = Math.max(rows, 6);
+  if (wave * widPx > 6 && lenPx > 150) rows = Math.max(rows, 6);
   if (rows < 5) wave = 0;
   const tipA = o.tipAmount;
   const color = (u, v, under) => {
@@ -603,10 +648,10 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
     return;
   }
 
-  // цветоложе
+  // цветоложе (когда наливается плод, его закрывает плод — не рисуем)
   B.mat(KIND.SOLID, o.rnd);
   const recPx = recR * pxm;
-  emitLathe(B, c, A, nR, bR, recPx > 10
+  if (fg < 0.3) emitLathe(B, c, A, nR, bR, recPx > 10
     ? [[rT, 0], [lerp(rT, recR * 0.6, 0.5), recH * 0.35], [recR * 0.85, recH * 0.8], [recR * 0.9, recH], [recR * 0.5, recH * 1.08], [0, recH * 1.1]]
     : [[rT, 0], [recR * 0.85, recH * 0.8], [recR * 0.55, recH * 1.06], [0, recH * 1.1]],
     ringSegs(recPx, err, 4, 14), () => o.sepalCol, fxF);
@@ -622,7 +667,7 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
     if (len * pxm < 1.5) continue;
     const bend = lerp(-0.2, 0.3, op);
     emitBladeStrip(B, madd(madd(c0, O, recR * 0.75), A, -recH * 0.3), d, norm(cross(A, O)), {
-      rows: arcSegs(len * pxm, Math.abs(bend), err, 4), cols: len * 0.42 * pxm > 6 ? 3 : 2,
+      rows: arcSegs(len * pxm, Math.abs(bend), err, 4), cols: len * 0.42 * pxm > 14 ? 3 : 2,
       len, wid: len * 0.42, bend, bendPow: 1.5, fold: 0.15, cup: 0.3, twist: sp.twist * op,
       fx: u => [fxF, u * o.sway * 0.4], rnd: o.rnd,
       color: u => mixC(scaleC(o.sepalCol, 0.9), o.sepalCol, u),

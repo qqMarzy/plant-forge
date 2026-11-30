@@ -14,6 +14,17 @@ const W = +(process.argv[3] || 390), H = +(process.argv[4] || 844);
   await page.waitForTimeout(1200);
   const shot = async name => { await page.waitForTimeout(500); await page.screenshot({ path: `/home/claude/shots/ui-${name}.png` }); console.log('shot', name); };
   if (scen === 'home') await shot('home');
+  if (scen === 'info') {
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => { const p = document.querySelector('#panel'); p.scrollTop = p.scrollHeight; });
+    await shot('info');
+  }
+  if (scen === 'settings') { await page.click('#top .ibtn >> nth=-1'); await shot('settings'); }
+  if (scen === 'tree') {
+    await page.evaluate(() => { localStorage.clear(); });
+    await page.click('#top .ibtn >> nth=0'); await page.waitForTimeout(300);
+    await page.click('text=Деревце'); await page.waitForTimeout(2500); await shot('tree');
+  }
   if (scen === 'part') {
     await page.click('.node >> nth=2'); await shot('part');
     await page.click('.gh >> text=Размер и форма').catch(() => {});

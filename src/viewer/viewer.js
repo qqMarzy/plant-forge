@@ -70,6 +70,38 @@ float bladeAlpha(vec2 uv, vec4 sh, vec4 sh2) {
   if (sh2.z > 0.0) a *= max(aa(av - sh2.z * 0.22 * (1.0 - u / 0.14), fw.y), aa(u - 0.14, fw.x)); // вырез у черешка
   return a;
 }
+// веточка-карточка: n листочков поочерёдно по сторонам стебелька + верхний листочек.
+// uv: u вдоль (0..1), v поперёк (-1..1). sh = [n + где шире, длина/полуширина, зубчики, ширина листочка]
+float sprayAlpha(vec2 uv, vec4 sh, vec4 sh2, float rnd, vec2 fw, out float tone, out float mid) {
+  float n = floor(sh.x), asp = max(sh.y, 0.3);
+  vec4 lf = vec4(log(0.5) / log(clamp(fract(sh.x), 0.15, 0.85)), sh2.x, sh.z, 0.0);
+  vec2 P = vec2(uv.x * asp, uv.y);
+  float px = max(fw.x * asp, fw.y);
+  float th = 0.85, L = 0.95 / sin(th), W = L * sh.w, side = n - 1.0, tl = min(1.3, asp * 0.4);
+  float a = aa(0.035 - abs(P.y), px) * step(P.x, asp - tl * 0.6);
+  tone = 0.75; mid = a;
+  for (int k = 0; k < 15; k++) {
+    float fk = float(k);
+    if (fk >= side) break;
+    float t = (fk + 0.5) / side, sg = mod(fk, 2.0) < 0.5 ? 1.0 : -1.0;
+    float sc = 0.7 + 0.3 * sin(PI * (0.15 + 0.85 * t));
+    vec2 d = vec2(cos(th), sg * sin(th));
+    vec2 q = P - vec2(mix(0.04 * asp, max(0.04 * asp, asp - L * cos(th) * sc - tl * 0.35), t), 0.0);
+    float al = dot(q, d), bl = q.x * d.y - q.y * d.x, Lk = L * sc;
+    if (al > 0.0 && al < Lk) {
+      float w = W * sc * bladeOutline(al / Lk, lf, vec4(0.0));
+      float ai = aa(w - abs(bl), px);
+      if (ai > a) { a = ai; tone = 0.86 + 0.26 * h11(fk * 3.7 + rnd * 17.0); mid = 1.0 - smoothstep(0.0, 0.14, abs(bl) / max(w, 1e-3)); }
+    }
+  }
+  vec2 q = P - vec2(asp - tl, 0.0);
+  if (q.x > 0.0 && q.x < tl) {
+    float w = W * (tl / L) * bladeOutline(q.x / tl, lf, vec4(0.0));
+    float ai = aa(w - abs(q.y), px);
+    if (ai > a) { a = ai; tone = 0.92 + 0.16 * h11(rnd * 23.0); mid = 1.0 - smoothstep(0.0, 0.14, abs(q.y) / max(w, 1e-3)); }
+  }
+  return a;
+}
 // профиль рёбер — та же формула, что ribShape в mesh.js: (s, ds/dθ)
 vec2 ribS(float th, float ribs, float depth, float phase) {
   float a = ribs * (th - phase);
@@ -298,13 +330,15 @@ void main() {
   vec3 N = normalize(vN), col = vC;
   float alpha = 1.0, trans = 0.29, gloss = 0.0;
   if (kind > 0.5 && kind < 1.5) {                       // пластина
-    alpha = bladeAlpha(vT, vSh, vSh2);
+    float style = floor(vSh2.y * 0.5) * 2.0, wr = vSh2.y - style;   // 0 лист, 2 лепесток, 4 мясистый лист, 6 веточка-карточка
+    float sTone = 1.0, sMid = 0.0;
+    alpha = style > 5.0 ? sprayAlpha(vT, vSh, vSh2, vK.y, fwidth(vT), sTone, sMid) : bladeAlpha(vT, vSh, vSh2);
     if (alpha < 0.02) discard;
-    float style = floor(vSh2.y * 0.5) * 2.0, wr = vSh2.y - style;   // 0 лист, 2 лепесток, 4 мясистый лист
     float petal = style > 1.0 && style < 3.0 ? 1.0 : 0.0;
-    float u = vT.x, s = bladeOutline(u, vSh, vSh2), av = abs(vT.y) / max(s, 0.05);
+    float u = vT.x, s = style > 5.0 ? 1.0 : bladeOutline(u, vSh, vSh2), av = abs(vT.y) / max(s, 0.05);
     float vein = 0.0;
-    if (vSh2.w > 0.0) {
+    if (style > 5.0) { col *= sTone; vein = sMid * 0.7; av = 0.3; }
+    else if (vSh2.w > 0.0) {
       if (petal < 0.5) {                                // лист: центральная и боковые жилки
         float mid = 1.0 - smoothstep(0.015, 0.07, av);
         float ph = u * 7.0 - av * 1.8 + rnd * 3.0;
@@ -390,7 +424,10 @@ out vec4 o;
 ${COMMON}
 void main() {
   float kind = vK.x;
-  if (kind > 0.5 && kind < 1.5) { if (bladeAlpha(vT, vSh, vSh2) < 0.5) discard; }
+  if (kind > 0.5 && kind < 1.5) {
+    float t, m;
+    if ((vSh2.y > 5.9 ? sprayAlpha(vT, vSh, vSh2, vK.y, fwidth(vT), t, m) : bladeAlpha(vT, vSh, vSh2)) < 0.5) discard;
+  }
   else if (kind > 1.5 && kind < 2.5 || kind > 3.5) {
     vec3 nl; float m, t;
     if (spriteAlpha(vSh.y, vT, fwidth(vT), vSh, vSh2, vK.y, nl, m, t) < 0.5) discard;

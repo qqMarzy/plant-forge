@@ -6,5 +6,6 @@ import succulent from './succulent.js';
 import cactus from './cactus.js';
 import tomato from './tomato.js';
 import tree from './tree.js';
+import vine from './vine.js';
 
-export const PRESETS = [wildflower, daisy, wheat, succulent, cactus, tomato, tree];
+export const PRESETS = [wildflower, daisy, wheat, succulent, cactus, tomato, tree, vine];

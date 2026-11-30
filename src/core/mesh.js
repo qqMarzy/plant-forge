@@ -162,7 +162,7 @@ export function emitBladeStrip(B, base, dir0, side0, o) {
       const uu = (k - 1 + j / 4) / nu;
       if (uu >= 0 && uu <= 1) m = Math.max(m, bladeOutline(uu, o.sh[0], o.sh[1], o.sh[2], o.sh[3], o.sh2[2]));
     }
-    cover[k] = Math.min(1.25, m * 1.04 + 0.015);
+    cover[k] = o.full ? 1.02 : Math.min(1.25, m * 1.04 + 0.015);
   }
   const vs = cols === 2 ? [-1, 1] : cols === 5 ? [-1, -0.5, 0, 0.5, 1] : [-1, 0, 1];
   const C = vs.length, asym = o.asym || 0, wid = o.wid;

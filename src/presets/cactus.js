@@ -12,12 +12,12 @@ export default {
   }, [
     part('spines', 'Колючки', 'ca-spines', {
       attach: 'along', from: 0.04, to: 0.97, count: 9, onRibs: true, angle: 90, jitter: 4, stagger: 0,
-      perCluster: 6, length: { v: 0.032, var: 0.02 }, thickness: 0.0012, spread: 42, areole: 0.55,
+      perCluster: 6, length: { v: 0.032, var: 0.25 }, thickness: 0.0012, spread: 42, areole: 0.55,
       delay: 0.3, duration: 1.2, color: '#efe3c8', tipColor: '#8c6c4c', areoleColor: '#f4eee4',
     }),
     part('flower', 'Цветки', 'ca-flower', {
       attach: 'tip', count: 3, angle: { v: 34, var: 0.04 }, jitter: 25, stagger: 0.9,
-      size: { v: 0.085, var: 0.01 }, petals: 14, layers: 2, width: 0.3, widest: 0.6, round: 0.35, open: { v: 52, var: 0.04 },
+      size: { v: 0.085, var: 0.1 }, petals: 14, layers: 2, width: 0.3, widest: 0.6, round: 0.35, open: { v: 52, var: 0.04 },
       cup: 0.35, curl: 16, ruffle: 0.1, center: 0.018, centerHeight: 1.1, sepals: 0, bud: 2, bloom: 1.5, delay: 2,
       petalBase: '#c96c82', petal: '#e293a6', petalTip: '#f2c2cd', centerColor: '#f0d27a', sepalColor: '#8fa46f', irregular: 0.5,
     }),

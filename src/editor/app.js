@@ -6,7 +6,7 @@
 // ============================================================================
 import {
   TYPES, GROUPS, paramDefs, rawParam, baseParam, newPart, newSpecies, walkParts, findPart, newId,
-  compileSpecies, buildMesh, MeshBuilder, LODS,
+  compileSpecies, buildMesh, MeshBuilder, LODS, measurePlant, plantSize,
 } from '../core/index.js';
 import { PRESETS } from '../presets/index.js';
 import { Viewer } from '../viewer/viewer.js';
@@ -25,8 +25,10 @@ const S = {
   open: { 'place': true, 'form': true }, fx: {},
   undo: [], redo: [], editSnap: null,
   dirty: true, meshDirty: true, interactive: false, boundsAt: 0,
-  buildMs: 0, lastBuild: 0, tris: 0, plantH: 1,
+  buildMs: 0, lastBuild: 0, tris: 0, plantH: 1, size: 0.5, lodTris: null, lodTrisAt: 0,
+  detail: (() => { try { return +localStorage.getItem('plantforge.detail') || 1; } catch (e) { return 1; } })(),
 };
+const LOD_MODES = ['auto', 0, 1, 2, 3];
 
 let viewer, B, Bb, els = {};
 
@@ -98,17 +100,32 @@ function recompile() {
 }
 function updateBounds() {
   if (!S.inst) return;
-  buildMesh(S.inst, S.inst.days, { lod: 2, builder: Bb });
-  if (Bb.vc) { viewer.setBounds(Bb.min, Bb.max); S.plantH = Math.max(0.2, Bb.max[1]); }
+  const b = measurePlant(S.inst, S.inst.days);
+  if (isFinite(b.min[0])) { viewer.setBounds(b.min, b.max); S.plantH = Math.max(0.2, b.max[1]); }
   S.boundsAt = performance.now();
+  S.lodTrisAt = performance.now() + 700;      // число треугольников по уровням — чуть позже, когда правки стихнут
 }
+// как в игре (LODGroup): уровень — по доле высоты экрана, которую занимает растение сейчас
 function autoLod() {
   if (S.lodMode !== 'auto') return S.lodMode;
-  const r = viewer.cam.dist / Math.max(0.3, S.plantH);
-  let l = r < 2.8 ? 0 : r < 5.5 ? 1 : 2;
+  const f = viewer.screenFraction(S.size);
+  let l = LODS.length - 1;
+  for (let i = 0; i < LODS.length; i++) if (f >= LODS[i].screen) { l = i; break; }
   if (S.interactive && l === 0 && S.tris > 25000) l = 1;     // пока тянешь ползунок — полегче
   return l;
 }
+// сколько треугольников у взрослого растения на каждом уровне
+function countLodTris() {
+  if (!S.inst) return;
+  const size = plantSize(measurePlant(S.inst, S.inst.days));
+  S.lodTris = LODS.map((_, l) => buildMesh(S.inst, S.inst.days, { lod: l, size, detail: S.detail, builder: Bb }).tris);
+  if (els.lodTris && els.lodTris.isConnected) els.lodTris.replaceChildren(...lodTrisView());
+}
+function lodTrisView() {
+  if (!S.lodTris) return [h('span', { class: 'dim' }, 'считаю…')];
+  return S.lodTris.map((n, l) => h('span', { class: 'lt' + (l === S.lod ? ' on' : '') }, h('i', null, 'LOD' + l), ' ' + fmtTris(n)));
+}
+const fmtTris = n => n >= 1000 ? fmtNum(n / 1000, n >= 10000 ? 0 : 1) + 'k' : String(n);
 function tick(dt, now) {
   if (S.playing && S.inst) {
     S.ageT = Math.min(1, S.ageT + dt / PLAY_SECONDS);
@@ -118,18 +135,25 @@ function tick(dt, now) {
   }
   if (S.interactive && now - S.lastEditAt > 350) { S.interactive = false; S.meshDirty = true; updateBounds(); }
   if (S.dirty) recompile();
+  if (!S.interactive && S.lodTrisAt && now > S.lodTrisAt) { S.lodTrisAt = 0; countLodTris(); }
   const lod = autoLod();
   if (lod !== S.lod) { S.lod = lod; S.meshDirty = true; }
   // пересборка с учётом скорости устройства (во время роста — не чаще, чем успеваем)
   if (S.meshDirty && S.inst && now - S.lastBuild >= (S.playing ? S.buildMs * 1.2 : 0)) {
     const t0 = performance.now();
-    try { buildMesh(S.inst, S.inst.days * S.ageT, { lod: S.lod, builder: B }); viewer.setMesh(B); }
-    catch (e) { console.error(e); toast('Ошибка сборки: ' + e.message); }
+    try {
+      const age = S.inst.days * S.ageT;
+      S.size = plantSize(measurePlant(S.inst, age));
+      const l2 = autoLod();
+      if (l2 !== S.lod) S.lod = l2;
+      buildMesh(S.inst, age, { lod: S.lod, size: S.size, detail: S.detail, builder: B }); viewer.setMesh(B);
+    } catch (e) { console.error(e); toast('Ошибка сборки: ' + e.message); }
     S.buildMs = S.buildMs * 0.7 + (performance.now() - t0) * 0.3;
     S.lastBuild = now; S.meshDirty = false; S.tris = B.tris;
     viewer.contact = Math.min(1, S.ageT * 6);
     updLod();
-    if (els.trisInfo && els.trisInfo.isConnected) els.trisInfo.textContent = fmtNum(S.tris / 1000, 1) + 'k';
+    if (els.trisInfo && els.trisInfo.isConnected) els.trisInfo.textContent = fmtTris(S.tris);
+    if (els.lodTris && els.lodTris.isConnected) els.lodTris.replaceChildren(...lodTrisView());
   }
   viewer.wind = S.wind ? 1 : 0;
   viewer.render(now / 1000);
@@ -192,7 +216,7 @@ function updDay() {
   els.seed.textContent = `растение № ${S.seed}`;
 }
 function updLod() {
-  els.lod.textContent = `${S.lodMode === 'auto' ? 'авто · ' : ''}LOD ${S.lod} · ${fmtNum(S.tris / 1000, 1)}k △`;
+  els.lod.textContent = `${S.lodMode === 'auto' ? 'авто · ' : ''}LOD ${S.lod} · ${fmtTris(S.tris)} △`;
 }
 function togglePlay() {
   if (!S.playing && S.ageT >= 0.999) S.ageT = 0;
@@ -203,10 +227,9 @@ function newSeed() {
   S.dirty = true; updDay(); persist();
 }
 function cycleLod() {
-  const order = ['auto', 0, 1, 2];
-  S.lodMode = order[(order.indexOf(S.lodMode) + 1) % order.length];
+  S.lodMode = LOD_MODES[(LOD_MODES.indexOf(S.lodMode) + 1) % LOD_MODES.length];
   S.meshDirty = true; updLod();
-  toast(S.lodMode === 'auto' ? 'Детализация: по расстоянию' : `Детализация: ${LODS[S.lodMode].name} (LOD ${S.lodMode})`);
+  toast(S.lodMode === 'auto' ? 'Детализация: по размеру на экране' : `Детализация: ${LODS[S.lodMode].name} (LOD ${S.lodMode})`);
 }
 function toggleExpand() {
   document.body.classList.toggle('focus');
@@ -261,7 +284,9 @@ function treeView() {
     I ? h('div', { class: 'info' },
       h('div', null, h('b', null, fmtNum(I.days, 0) + ' дн'), h('span', null, 'до полного роста')),
       h('div', null, h('b', null, String(I.organs)), h('span', null, 'органов')),
-      h('div', null, els.trisInfo = h('b', null, fmtNum(S.tris / 1000, 1) + 'k'), h('span', null, 'треугольников'))) : null,
+      h('div', null, els.trisInfo = h('b', null, fmtTris(S.tris)), h('span', null, 'треугольников сейчас'))) : null,
+    I ? h('div', { class: 'lods' }, h('div', { class: 'vs' }, 'Взрослое растение по уровням детализации:'),
+      els.lodTris = h('div', { class: 'ltrow' }, ...lodTrisView())) : null,
     h('div', { class: 'about' }, S.species.about || ''));
 }
 
@@ -563,14 +588,24 @@ function importDialog() {
     h('button', { class: 'btn main', onclick: () => load(ta.value) }, 'Открыть')));
 }
 function openSettings() {
-  const lodBtns = ['auto', 0, 1, 2].map(m => h('button', { class: 'chipb' + (S.lodMode === m ? ' on' : ''),
+  const lodBtns = LOD_MODES.map(m => h('button', { class: 'chipb' + (S.lodMode === m ? ' on' : ''),
     onclick: () => { S.lodMode = m; S.meshDirty = true; updLod(); close(); openSettings(); } }, m === 'auto' ? 'Авто' : LODS[m].name));
+  const DET = [0.5, 0.75, 1, 1.5, 2];
+  const detBtns = DET.map(d => h('button', { class: 'chipb' + (Math.abs(S.detail - d) < 1e-6 ? ' on' : ''),
+    onclick: () => {
+      S.detail = d; S.meshDirty = true; S.lodTrisAt = performance.now() + 50;
+      try { localStorage.setItem('plantforge.detail', String(d)); } catch (e) { /* приватный режим */ }
+      close(); openSettings();
+    } }, '×' + fmtNum(d, d % 1 ? 2 : 0)));
   const close = sheet('Настройки просмотра', h('div', { class: 'form' },
     h('label', { class: 'tg' }, h('input', { type: 'checkbox', checked: S.wind, onchange: e => { S.wind = e.target.checked; } }), h('span', { class: 'sw' }), h('span', null, 'Лёгкий ветер')),
     h('div', { class: 'sec' }, 'Детализация (LOD)'),
     h('div', { class: 'chips' }, lodBtns),
-    h('div', { class: 'note' }, 'В авто-режиме детализация меняется по расстоянию до камеры, как будет в игре. Пока двигаешь ползунок, крупное растение временно упрощается, чтобы всё шло плавно.'),
+    h('div', { class: 'note' }, 'В авто-режиме уровень выбирается по тому, какую долю экрана занимает растение, — так же, как LODGroup в Unity. Пока двигаешь ползунок, крупное растение временно упрощается, чтобы всё шло плавно.'),
+    h('div', { class: 'sec' }, 'Качество'),
+    h('div', { class: 'chips' }, detBtns),
+    h('div', { class: 'note' }, 'Множитель детализации для всех уровней: меньше — легче и грубее, больше — тяжелее и глаже. Влияет только на число полигонов, вид растения не меняется.'),
     h('button', { class: 'btn', onclick: () => { close(); viewer.fit(); } }, icon('expand'), 'Показать растение целиком'),
     h('div', { class: 'note' }, 'Управление: один палец — вращать, два — приблизить и сдвинуть вверх-вниз, двойное касание — показать целиком.'),
-    h('div', { class: 'note dim' }, 'Plant Forge 0.1 · формат вида plant-forge/species@1')));
+    h('div', { class: 'note dim' }, 'Plant Forge 0.2 · формат вида plant-forge/species@1')));
 }

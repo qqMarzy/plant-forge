@@ -11,20 +11,20 @@ export default {
     part('leaf', 'Листья', 'wh-leaf', {
       attach: 'base', count: 14, turn: 137.5, stagger: 0.35, jitter: 20,
       angle: { v: 20, var: 0.06, curve: [[0, 1.6], [1, 0.55]] },
-      length: { v: 0.78, var: 0.06, curve: [[0, 0.6], [0.5, 1], [1, 0.9]] }, width: 0.045, widest: 0.3, pointy: 0.95,
+      length: { v: 0.78, var: 0.15, curve: [[0, 0.6], [0.5, 1], [1, 0.9]] }, width: 0.045, widest: 0.3, pointy: 0.95,
       petiole: 0, thickness: 0.07, fold: 0.38, droop: { v: 70, var: 0.08 }, curl: 0, wave: 0.04, veins: 0.35,
       delay: 0.1, duration: 2.2, irregular: 0.75, color: '#7d8c4f', colorLight: '#a7b277', colorYoung: '#a9b872', sway: 0.9,
     }),
     part('axis', 'Стебли', 'wh-culm', {
       attach: 'base', count: 5, turn: 137.5, stagger: 0.7, jitter: 25, angle: { v: 9, var: 0.03 },
-      length: { v: 1.15, var: 0.06 }, internodes: 5, spacing: -0.3, thickness: 0.011, tip: 0.6, swell: 0.25,
+      length: { v: 1.15, var: 0.12 }, internodes: 5, spacing: -0.3, thickness: 0.011, tip: 0.6, swell: 0.25,
       profile: [[0, 1], [0.8, 0.85], [0.86, 0.5], [1, 0.42]], cap: 0.2,
       curvature: { v: 12, var: 0.05 }, nod: 10, sag: 0.3, delay: { v: 2.5, var: 0.01 }, duration: 3.6,
       colorBase: '#9aa366', color: '#a3aa6a', colorYoung: '#b5bd78', sway: 0.85,
     }, [
       part('leaf', 'Листья стебля', 'wh-cleaf', {
         attach: 'nodes', from: 0.1, to: 0.7, perNode: 1, turn: 180, angle: { v: 22, var: 0.05 },
-        length: { v: 0.4, var: 0.06 }, width: 0.06, widest: 0.25, pointy: 0.95, petiole: 0, thickness: 0.07, fold: 0.35,
+        length: { v: 0.4, var: 0.2 }, width: 0.06, widest: 0.25, pointy: 0.95, petiole: 0, thickness: 0.07, fold: 0.35,
         droop: { v: 55, var: 0.08 }, veins: 0.35, delay: 0.1, duration: 1.4, irregular: 0.7, color: '#829154', colorLight: '#aab57c', sway: 0.9,
       }),
       part('fruit', 'Колоски', 'wh-spikelet', {

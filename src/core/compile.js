@@ -12,6 +12,9 @@ import { TYPES, findDef, rawParam, walkParts } from './schema.js';
 
 export const MAX_ORGANS = 6000;
 
+// параметры-размеры с логарифмической шкалой (так же решает и ползунок в редакторе)
+export const isRelative = d => d.min > 0 && d.max / d.min >= 40;
+
 // число + глубина в одном значении для шейдера: 7 зубчиков глубиной 0.3 → 7.3
 const edgeCode = (n, d) => n > 0 ? n + clamp(d, 0.01, 0.99) : 0;
 
@@ -26,7 +29,12 @@ function reader(part, seed, pos) {
     if (raw && typeof raw === 'object') { v = raw.v; vr = raw.var || 0; cv = raw.curve || null; }
     if (typeof v !== 'number' || !isFinite(v)) v = def.def;
     if (cv && cv.length) v *= evalCurve(cv, pos);
-    if (vr) v += (mulberry32(hash2(seed, hashStr(key)))() * 2 - 1) * vr * (def.max - def.min);
+    if (vr) {
+      // размеры (длина, толщина, размер — шкала от 0.001 до метров) разбрасываются в долях самого значения:
+      // «±15%» у листа в 3 см — это ±4.5 мм; остальное — в долях диапазона параметра
+      const r = mulberry32(hash2(seed, hashStr(key)))() * 2 - 1;
+      v = isRelative(def) ? v * (1 + r * vr) : v + r * vr * (def.max - def.min);
+    }
     v = clamp(v, def.min, def.max);
     if (def.type === 'int') v = Math.round(v);
     if (def.type === 'angle') v *= Math.PI / 180;
@@ -208,6 +216,7 @@ function compileLeaf(ctx, part, seed, pos, birth) {
     tipCol: ctx.conv(P('tipColor')), tipAmount: P('tipAmount'), tint: rng.next() * 0.15,
     teethCode: edgeCode(P('teeth'), P('teethDepth')), lobeCode: edgeCode(P('lobes'), P('lobeDepth')),
     notch: P('notch'), heart: P('heart'), veins: P('veins'), rnd: rng.next(),
+    cluster: P('cluster'), widest: P('widest'), pointy: P('pointy'),
   };
 }
 

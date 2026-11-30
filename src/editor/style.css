@@ -136,6 +136,13 @@ body.focus #app { grid-template-rows: auto minmax(240px, 74dvh) minmax(0, 1fr); 
 .info { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 14px 0 6px; }
 .info > div { background: var(--card); border-radius: var(--r); padding: 10px 12px; box-shadow: 0 1px 0 var(--line); }
 .info b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+.lods { margin: 4px 0 6px; }
+.lods .vs { margin-bottom: 6px; }
+.ltrow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ltrow .lt { background: var(--card); border-radius: var(--r); padding: 8px 8px; box-shadow: 0 1px 0 var(--line); font-size: 14px; font-variant-numeric: tabular-nums; text-align: center; }
+.ltrow .lt i { display: block; font-style: normal; font-size: 11px; color: var(--ink3, #8a7f73); letter-spacing: .02em; }
+.ltrow .lt.on { box-shadow: 0 0 0 1.5px var(--accent) inset; }
+.ltrow .dim { grid-column: 1 / -1; color: var(--ink3, #8a7f73); font-size: 13px; }
 .info span { font-size: 12px; color: var(--ink2); }
 .about { font-size: 13px; color: var(--ink2); padding: 8px 6px 4px; }
 
