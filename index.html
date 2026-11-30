@@ -16,8 +16,12 @@
 <script>
   // если что-то сломается при загрузке — показать причину на экране
   addEventListener('error', function (e) {
+    // браузер (например, Chrome на iPhone) встраивает свои скрипты; их ошибки приходят
+    // как «Script error.» без файла — к редактору они отношения не имеют, не показываем
+    if (!e.filename || e.filename.indexOf(location.origin) !== 0) return;
     var el = document.getElementById('boot-err');
     el.style.display = 'block';
+    el.onclick = function () { el.style.display = 'none'; el.textContent = ''; };
     el.textContent += 'Ошибка: ' + e.message + (e.filename ? '\n' + e.filename.split('/').slice(-2).join('/') + ':' + e.lineno : '') + '\n';
   });
 </script>
