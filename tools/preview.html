@@ -1,0 +1,64 @@
+<!doctype html><html><body style="margin:0;background:#d8cabb">
+<canvas id="c"></canvas>
+<script type="module">
+// Инструмент разработки: сетка кадров (виды × возраст) для проверки формы без редактора
+import { compileSpecies, buildMesh, MeshBuilder } from '../src/core/index.js';
+const q = new URLSearchParams(location.search);
+const names = (q.get('sp') || 'wildflower').split(',');
+const fr = (q.get('ages') || '0.05,0.2,0.4,0.6,0.8,1').split(',').map(Number);
+const seeds = (q.get('seeds') || '42').split(',').map(Number);
+const az = +(q.get('az') || 0.5), el = +(q.get('el') || 0.25), dist = +(q.get('dist') || 0), ty = q.get('ty');
+const lod = +(q.get('lod') || 0);
+const W = +(q.get('w') || 260), H = +(q.get('h') || 360);
+const rows = [];
+for (const n of names) for (const s of seeds) rows.push([n, s]);
+const cv = document.getElementById('c');
+cv.width = W * fr.length; cv.height = H * rows.length;
+const gl = cv.getContext('webgl2', { antialias: true, preserveDrawingBuffer: true });
+const vs = `#version 300 es
+in vec3 p; in vec3 n; in vec3 c; uniform mat4 M; out vec3 vn; out vec3 vc; out vec3 vp;
+void main(){ vn=n; vc=c; vp=p; gl_Position=M*vec4(p,1.); }`;
+const fs = `#version 300 es
+precision highp float; in vec3 vn; in vec3 vc; in vec3 vp; uniform vec3 cam; out vec4 o;
+void main(){ vec3 N=normalize(vn); if(!gl_FrontFacing) N=-N;
+ vec3 L=normalize(vec3(-3.,6.,4.)); float ndl=max(dot(N,L),0.); float tr=max(-dot(N,L),0.);
+ vec3 sky=vec3(1.,.91,.79), gnd=vec3(.68,.55,.43); vec3 hemi=mix(gnd,sky,.5*N.y+.5)*1.5;
+ vec3 lin=vc*(hemi+vec3(1.,.87,.72)*(ndl+tr*.35)*2.6)/3.14159;
+ o=vec4(pow(lin,vec3(1./2.2)),1.); }`;
+const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(o); return o; };
+const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(pr); gl.useProgram(pr);
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], nrm = a => { const l = Math.hypot(...a); return a.map(x => x / l); };
+function persp(f, a, n, fa) { const t = 1 / Math.tan(f / 2); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (fa + n) / (n - fa), -1, 0, 0, 2 * fa * n / (n - fa), 0]; }
+function look(e, c) { const z = nrm(sub(e, c)), x = nrm(cross([0, 1, 0], z)), y = cross(z, x); return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, e), -dot(y, e), -dot(z, e), 1]; }
+function mm(a, b) { const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[j * 4 + i] += a[k * 4 + i] * b[j * 4 + k]; return o; }
+gl.enable(gl.DEPTH_TEST); gl.enable(gl.SCISSOR_TEST);
+const B = new MeshBuilder();
+const bufs = ['p', 'n', 'c'].map(nm => ({ loc: gl.getAttribLocation(pr, nm), b: gl.createBuffer() }));
+const ib = gl.createBuffer();
+const mods = {};
+for (const n of names) mods[n] = (await import(`../src/presets/${n}.js`)).default;
+rows.forEach(([name, seed], row) => {
+  const inst = compileSpecies(mods[name], seed);
+  // кадр по размеру взрослого растения
+  buildMesh(inst, inst.days, { lod: 2, builder: B });
+  const hgt = Math.max(0.3, B.max[1]), wid = Math.max(B.max[0] - B.min[0], B.max[2] - B.min[2]);
+  const D = dist || Math.max(hgt, wid * 1.2) * 1.55 + 0.5;
+  const tgt = ty !== null ? +ty : hgt * 0.48;
+  const eye = [Math.sin(az) * Math.cos(el) * D, tgt + Math.sin(el) * D, Math.cos(az) * Math.cos(el) * D];
+  gl.uniformMatrix4fv(gl.getUniformLocation(pr, 'M'), false, mm(persp(0.62, W / H, 0.02, 80), look(eye, [0, tgt, 0])));
+  fr.forEach((f, col) => {
+    buildMesh(inst, inst.days * f, { lod, builder: B });
+    const x = col * W, y = (rows.length - 1 - row) * H;
+    gl.viewport(x, y, W, H); gl.scissor(x, y, W, H);
+    gl.clearColor(0.85, 0.79, 0.73, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    [B.positions, B.normals, B.colors].forEach((arr, i) => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, bufs[i].b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(bufs[i].loc); gl.vertexAttribPointer(bufs[i].loc, 3, gl.FLOAT, false, 0, 0);
+    });
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(B.indices), gl.STATIC_DRAW);
+    gl.drawElements(gl.TRIANGLES, B.indices.length, gl.UNSIGNED_INT, 0);
+  });
+});
+document.title = 'done';
+</script></body></html>

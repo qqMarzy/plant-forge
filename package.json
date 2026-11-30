@@ -1,0 +1,6 @@
+{
+  "name": "plant-forge",
+  "private": true,
+  "type": "module",
+  "description": "Процедурный конструктор растений: редактор видов в браузере + ядро для Unity"
+}
