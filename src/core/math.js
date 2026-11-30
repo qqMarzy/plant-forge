@@ -126,3 +126,15 @@ export function evalCurve(pts, x) {
   }
   return pts[pts.length - 1][1];
 }
+
+// плавная ступенька между a и b
+export const smoothstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+export const frac = x => x - Math.floor(x);
+export const angleBetween = (a, b) => Math.acos(Math.max(-1, Math.min(1, dot(a, b))));
+// повернуть направление d к цели на угол ang (но не дальше самой цели)
+export function turnBy(d, target, ang) {
+  const full = angleBetween(d, target);
+  if (full < 1e-5 || ang <= 0) return d;
+  const axis = norm(cross(d, target), perp(d));
+  return rot(d, axis, Math.min(ang, full));
+}

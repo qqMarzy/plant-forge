@@ -1,0 +1,24 @@
+<!doctype html><html><body style="margin:0"><canvas id="c" style="width:600px;height:700px;display:block"></canvas>
+<script type="module">
+// Инструмент разработки: один вид, один уровень, крупно. ?sp=&lod=&age=&az=&el=&zoom=&ty=&dbg=&seed=&w=&h=
+import { compileSpecies, buildMesh, MeshBuilder, measurePlant, plantSize } from '../src/core/index.js';
+import { Viewer } from '../src/viewer/viewer.js';
+const q = new URLSearchParams(location.search);
+const cv = document.getElementById('c');
+cv.style.width = (q.get('w') || 600) + 'px'; cv.style.height = (q.get('h') || 700) + 'px';
+const sp = (await import(`../src/presets/${q.get('sp') || 'wildflower'}.js`)).default;
+const inst = compileSpecies(sp, +(q.get('seed') || 7));
+const v = new Viewer(cv, { preserve: true });
+v.dpr = +(q.get('dpr') || 1); v.resize(); v.wind = 0; v.debug = +(q.get('dbg') || 0);
+const t = inst.days * +(q.get('age') || 1);
+const B = buildMesh(inst, t, { lod: +(q.get('lod') || 0), size: q.get('size') ? +q.get('size') : 0 });
+v.setMesh(B); v.setBounds(B.min, B.max); v.fit(B.min, B.max, false);
+if (q.get('az')) v.cam.az = +q.get('az');
+if (q.get('el')) v.cam.el = +q.get('el');
+if (q.get('zoom')) v.cam.dist *= +q.get('zoom');
+if (q.get('ty')) v.cam.ty = +q.get('ty') * Math.max(0.15, B.max[1]);
+v.contact = 1;
+v.render(2); v.render(2);
+document.title = 'done';
+console.log('tris', B.tris, 'pxm', B.pxm.toFixed(0));
+</script></body></html>

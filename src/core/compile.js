@@ -12,6 +12,9 @@ import { TYPES, findDef, rawParam, walkParts } from './schema.js';
 
 export const MAX_ORGANS = 6000;
 
+// число + глубина в одном значении для шейдера: 7 зубчиков глубиной 0.3 → 7.3
+const edgeCode = (n, d) => n > 0 ? n + clamp(d, 0.01, 0.99) : 0;
+
 // читатель параметров одного органа: база × кривая(pos) ± разброс
 function reader(part, seed, pos) {
   return function P(key) {
@@ -76,7 +79,7 @@ function compileAxis(ctx, part, seed, pos, birth, isRoot) {
       len: L * ws[i] / wsum,
       birth: t0 + (n > 1 ? D * (1 - q) * i / (n - 1) : 0),
       dur: D * q,
-      wobAxis: [Math.cos(a), 0, Math.sin(a)],
+      wobA: a,
       wobAng: rng.signed() * P('wobble'),
     });
     cum.push(cum[i] + segs[i].len);
@@ -90,8 +93,10 @@ function compileAxis(ctx, part, seed, pos, birth, isRoot) {
     curvature: P('curvature'), bendAz: rng.range(0, TAU), gravity: P('gravity'), nod: P('nod'),
     colBase: ctx.conv(P('colorBase')), col: ctx.conv(P('color')), colYoung: ctx.conv(P('colorYoung')),
     sway: P('sway'),
-    kids: [], end: t0 + D,
+    pipe: P('pipe'), sag: P('sag'), coil: P('coil'), helix: P('helix'), bark: P('bark'),
+    kids: [], end: t0 + D, areoles: null,
   };
+  o.rnd = rng.next();
   for (const child of part.children || []) placeChildren(ctx, o, child);
   for (const k of o.kids) o.end = Math.max(o.end, k.o.end);
   return o;
@@ -178,6 +183,9 @@ function placeChildren(ctx, parent, part) {
     const organ = compileOrgan(ctx, part, seed, sp.pos, birth);
     if (!organ) return;
     parent.kids.push({ o: organ, seg: sp.seg, frac: sp.frac, center: !!sp.center, az: sp.az, angle: P('angle') });
+    if (part.type === 'spines' && attach === 'along' && PP('onRibs') && parent.ribs > 0 && !parent.areoles) {
+      parent.areoles = { from: PP('from'), to: PP('to'), count: PP('count'), organ };
+    }
   });
 }
 
@@ -198,6 +206,8 @@ function compileLeaf(ctx, part, seed, pos, birth) {
     angJ: rng.signed() * 0.18 * irr, phase: rng.range(0, TAU), sway: P('sway'),
     col: ctx.conv(P('color')), light: ctx.conv(P('colorLight')), young: ctx.conv(P('colorYoung')),
     tipCol: ctx.conv(P('tipColor')), tipAmount: P('tipAmount'), tint: rng.next() * 0.15,
+    teethCode: edgeCode(P('teeth'), P('teethDepth')), lobeCode: edgeCode(P('lobes'), P('lobeDepth')),
+    notch: P('notch'), heart: P('heart'), veins: P('veins'), rnd: rng.next(),
   };
 }
 
@@ -234,6 +244,7 @@ function compileFlower(ctx, part, seed, pos, birth) {
     petalBase: ctx.conv(P('petalBase')), petal: ctx.conv(P('petal')), petalTip: ctx.conv(P('petalTip')),
     centerCol: ctx.conv(P('centerColor')), sepalCol: ctx.conv(P('sepalColor')),
     sway: P('sway'), phase: rng.range(0, TAU), petals, sepals, kids: [],
+    stalk: P('stalk'), notch: P('notch'), fringe: P('fringe'), veins: P('veins'), rnd: rng.next(),
   };
   for (const child of part.children || []) placeChildren(ctx, o, child);
   const wither = P('wither');
@@ -260,6 +271,7 @@ function compileFruit(ctx, part, seed, pos, birth) {
     unripe: ctx.conv(P('unripe')), ripe: ctx.conv(P('ripe')), stalkCol: ctx.conv(P('stalkColor')),
     sway: P('sway'), lobePhase: rng.range(0, TAU), squash: 1 + rng.signed() * 0.08 * irr,
     tilt: rng.signed() * 0.25 * irr, calyxRot: rng.range(0, TAU),
+    grains: P('grains'), awn: P('awn'), awnCol: ctx.conv(P('awnColor')), gloss: P('gloss'), rnd: rng.next(),
   };
 }
 
@@ -280,5 +292,6 @@ function compileSpines(ctx, part, seed, pos, birth) {
     kind: 'spines', part, pi: ctx.partIndex[part.id], birth, dur, end: birth + dur,
     length: P('length'), thick: P('thickness'), areole: P('areole'), spines,
     col: ctx.conv(P('color')), tipCol: ctx.conv(P('tipColor')), areoleCol: ctx.conv(P('areoleColor')),
+    rnd: rng.next(),
   };
 }

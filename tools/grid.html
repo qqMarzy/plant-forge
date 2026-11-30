@@ -1,0 +1,62 @@
+<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;background:#2b2622">
+<canvas id="out" style="display:block"></canvas>
+<canvas id="gl" style="position:fixed;left:-9000px;top:0"></canvas>
+<script type="module">
+// Инструмент разработки: сетка кадров настоящим окном просмотра.
+//   ?sp=wheat,cactus      виды (строки)
+//   &lods=0,1,2,3         уровни (столбцы)   &ages=0.3,1   возраст (доля, столбцы)
+//   &real=1               каждый уровень — на своём размере экрана (как увидит игрок)
+//   &az=&el=&zoom=&ty=    камера; &w=&h= размер клетки; &seed=
+import { compileSpecies, buildMesh, MeshBuilder, measurePlant, plantSize, LODS } from '../src/core/index.js';
+import { Viewer } from '../src/viewer/viewer.js';
+const q = new URLSearchParams(location.search);
+const names = (q.get('sp') || 'wildflower').split(',');
+const lods = (q.get('lods') || '0').split(',').map(Number);
+const ages = (q.get('ages') || '1').split(',').map(Number);
+const W = +(q.get('w') || 360), H = +(q.get('h') || 480), seed = +(q.get('seed') || 7);
+const real = q.get('real') === '1', zoom = +(q.get('zoom') || 1), wind = +(q.get('wind') || 0);
+const glc = document.getElementById('gl');
+glc.style.width = W + 'px'; glc.style.height = H + 'px';
+const v = new Viewer(glc, { preserve: true });
+v.dpr = 1; v.resize(); v.wind = wind;
+const cols = [];
+for (const a of ages) for (const l of lods) cols.push([a, l]);
+const out = document.getElementById('out');
+out.width = W * cols.length; out.height = H * names.length;
+const g = out.getContext('2d');
+const B = new MeshBuilder();
+let r = 0;
+for (const name of names) {
+  const sp = (await import(`../src/presets/${name}.js`)).default;
+  const inst = compileSpecies(sp, seed);
+  let c = 0;
+  for (const [age, lod] of cols) {
+    const t = inst.days * age;
+    const size = plantSize(measurePlant(inst, t));
+    const t0 = performance.now();
+    buildMesh(inst, t, { lod, size, builder: B });
+    const ms = performance.now() - t0;
+    v.setMesh(B); v.setBounds(B.min, B.max); v.fit(B.min, B.max, false);
+    if (q.get('az')) v.cam.az = +q.get('az');
+    if (q.get('el')) v.cam.el = +q.get('el');
+    if (q.get('ty')) v.cam.ty = +q.get('ty') * Math.max(0.15, B.max[1]);
+    v.cam.dist *= zoom;
+    if (real) {
+      // высота растения = верхняя граница, при которой ещё показывают этот уровень
+      const frac = lod === 0 ? 0.9 : LODS[lod - 1].screen;
+      v.cam.dist = Math.max(0.15, B.max[1]) / (2 * Math.tan(v.cam.fov / 2) * frac);
+      v.cam.ty = B.max[1] * 0.47;
+    }
+    v.contact = 1;
+    v.render(2.0); v.render(2.0);
+    g.drawImage(glc, c * W, r * H);
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(c * W, r * H, W, 22);
+    g.fillStyle = '#fff'; g.font = '13px sans-serif';
+    g.fillText(`${name} · LOD${lod} · ${B.tris} тр · ${(age * 100) | 0}% · ${ms.toFixed(1)} мс`, c * W + 6, r * H + 15);
+    c++;
+  }
+  r++;
+}
+document.title = 'done';
+</script></body></html>
