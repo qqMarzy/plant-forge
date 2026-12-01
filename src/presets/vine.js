@@ -51,7 +51,7 @@ export default {
     ...WOOD, length: 1.5, internodes: 10, thickness: 0.022, tip: 0.55, flare: 0.35, gravity: 0.9, delay: 0, duration: 9, sway: 0.25,
   }, [
     part('axis', 'Рукава', 'vn-arm', {
-      ...WOOD, attach: 'nodes', from: 0.2, to: 0.95, perNode: 1, turn: 180, angle: { v: 86, var: 0.08 },
+      ...WOOD, attach: 'nodes', from: 0.2, to: 0.95, perNode: 1, turn: 180, angle: { v: 86, var: 0.06, curve: [[0, 0.8], [1, 1.04]] },
       length: { v: 1.7, var: 0.15, curve: [[0, 1], [1, 0.7]] }, internodes: 10, thickness: 0.013, tip: 0.45, gravity: 0.06,
       delay: { v: 0.3, var: 0.02 }, duration: 7, sway: 0.35,
     }, [shoots('vn-sh', 'Побеги', { from: 0.06, to: 1 })]),

@@ -12,7 +12,7 @@ export default {
   format: FORMAT, id: 'wildflower', name: 'Полевой цветок',
   about: 'Стебель с листьями по спирали, боковые побеги, цветки на верхушках',
   root: part('axis', 'Стебель', 'wf-stem', {
-    length: { v: 2.1, var: 0.12 }, internodes: 8, spacing: 0.6, thickness: 0.052, tip: 0.38, flare: 0.35, swell: 0.15,
+    length: { v: 2.1, var: 0.12 }, internodes: 11, spacing: 0.6, thickness: 0.052, tip: 0.38, flare: 0.35, swell: 0.15,
     curvature: { v: 15, var: 0.06 }, gravity: 0, wobble: 4.5, nod: 13, delay: 0, duration: 4.4,
     colorBase: '#857f5e', color: '#8f9c6c', colorYoung: '#a9b872', sway: 0.5,
   }, [
@@ -22,14 +22,14 @@ export default {
       delay: 0, duration: 0.5, irregular: 0.4, color: '#7d8f5c',
     }),
     part('leaf', 'Листья', 'wf-leaf', {
-      attach: 'nodes', from: 0.12, to: 0.88, perNode: 1, turn: 137.5, angle: { v: 57, var: 0.05 }, jitter: 14,
+      attach: 'nodes', from: 0.06, to: 0.9, perNode: 1, turn: 137.5, angle: { v: 57, var: 0.05 }, jitter: 14,
       length: { v: 0.82, var: 0.1, curve: [[0, 0.78], [0.45, 1], [1, 0.68]] }, width: 0.4, widest: 0.4, pointy: 0.5,
       petiole: 0.13, petioleWidth: 0.016, thickness: 0.03, fold: 0.14, droop: { v: 35, var: 0.05 }, curl: 0.05, wave: 0.12,
       delay: 0.15, duration: 1.4, irregular: 0.55,
     }),
     part('axis', 'Боковые побеги', 'wf-branch', {
-      attach: 'nodes', from: 0.45, to: 0.88, perNode: 1, turn: 137.5, skip: 0.55, angle: { v: 40, var: 0.06 },
-      length: { v: 0.72, var: 0.3 }, internodes: 3, spacing: 0, thickness: 0.034, tip: 0.5, curvature: { v: 20, var: 0.05 },
+      attach: 'nodes', from: 0.38, to: 0.9, perNode: 1, turn: 137.5, skip: 0.2, angle: { v: 40, var: 0.06 },
+      length: { v: 0.72, var: 0.3, curve: [[0, 1.15], [1, 0.6]] }, internodes: 3, spacing: 0, thickness: 0.034, tip: 0.5, curvature: { v: 20, var: 0.05 },
       gravity: 0.25, nod: 11, swell: 0.12, delay: { v: 0.9, var: 0.02 }, duration: 2.0,
     }, [
       part('leaf', 'Листья побега', 'wf-bleaf', {

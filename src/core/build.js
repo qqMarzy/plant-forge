@@ -260,7 +260,7 @@ function buildAxis(ctx, o, P0, d0, n0, rMax, fxBase) {
         const along = norm([d[0], d[1] + 0.12 * o.climb, 0], UP);
         if (gap < 0.04) { d = turnBy(d, along, o.climb * 0.7); held = true; g2 = Math.max(0, o.gravity); }
         else if (gap < 0.45) { d = turnBy(d, norm(add(along, [0, 0, -0.6])), o.climb * 0.35); g2 = o.gravity; }
-        else d = turnBy(d, [0, 0, -1], o.climb * 0.08);
+        else d = turnBy(d, [0, 0, -1], o.climb * 0.15);
       }
       gT = g2 >= 0 ? UP : DOWN; gA = Math.abs(g2) * 0.5 / Math.sqrt(n);
     }
@@ -405,8 +405,14 @@ function buildAxis(ctx, o, P0, d0, n0, rMax, fxBase) {
     const dir = rot(A, norm(cross(A, O), perp(A)), kd.angle);
     switch (kd.o.kind) {
       case 'axis': {
-        // висячая ось у стены (гроздь) отходит от неё наружу — висит перед листвой, а не за ней
-        const d2 = ctx.wall && !(kd.o.climb > 0) && kd.o.gravity < 0 && at.p[2] - ctx.wall.z < 0.25 ? keepOut(dir, [0, 0, 1], 0.7) : dir;
+        let d2 = dir;
+        if (ctx.wall && at.p[2] - ctx.wall.z < 0.45) {
+          if (kd.o.climb > 0) {
+            // лазающая ветка у стены сразу ложится в её плоскость — расходится вширь, а не уходит от опоры
+            const h = Math.hypot(dir[0], dir[1]);
+            d2 = turnBy(dir, h > 0.25 ? [dir[0] / h, dir[1] / h, 0] : norm([dir[0] >= 0 ? 1 : -1, 0.3, 0]), kd.o.climb * 1.2);
+          } else if (kd.o.gravity < 0 && at.p[2] - ctx.wall.z < 0.25) d2 = keepOut(dir, [0, 0, 1], 0.7);   // гроздь висит перед листвой
+        }
         // развилка на верхушке: ветка начинается внутри ствола, сбоку от оси, — получается плавная «рогатка»
         buildAxis(ctx, kd.o, atTip ? madd(madd(at.p, O, sr * 0.32), A, -sr * 0.45) : madd(at.p, O, sr * 0.15), d2, O, at.r, at.fx); break;
       }
