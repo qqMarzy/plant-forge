@@ -30,10 +30,10 @@ import {
 // силуэта в пикселях. minPxPerM — LOD0 большого растения всё равно строится
 // так, будто его разглядывают с полутора метров («на вытянутой руке»).
 export const LODS = [
-  { name: 'Вблизи', px: 1350, minPxPerM: 700, err: 0.55, screen: 0.45 },
-  { name: 'Средне', px: 486, err: 0.75, screen: 0.14 },
-  { name: 'Далеко', px: 151, err: 0.9, screen: 0.045 },
-  { name: 'Силуэт', px: 49, err: 1.1, screen: 0.012 },
+  { name: 'Вблизи', px: 1350, minPxPerM: 700, err: 0.55, screen: 0.45, cluster: 1 },
+  { name: 'Средне', px: 486, err: 0.75, screen: 0.14, cluster: 1 },
+  { name: 'Далеко', px: 151, err: 0.9, screen: 0.045, cluster: 1 },
+  { name: 'Силуэт', px: 49, err: 1.1, screen: 0.012, cluster: 1.7 },   // на силуэте листья до ~8 px — уже облака
 ];
 
 // Пороги выбора представления, в пикселях на экране
@@ -131,14 +131,14 @@ export function buildMesh(inst, ageDays, opts = {}) {
   const lod = clamp(opts.lod | 0, 0, LODS.length - 1);
   const size = opts.size > 0 ? opts.size : plantSize(measurePlant(inst, ageDays, opts.env));
   const pxm = pxPerMeter(lod, size, opts.detail > 0 ? opts.detail : 1);
-  run(inst, ageDays, B, { pxm, err: LODS[lod].err, measure: false, size, env: opts.env });
+  run(inst, ageDays, B, { pxm, err: LODS[lod].err, cluster: LODS[lod].cluster, measure: false, size, env: opts.env });
   B.lod = lod; B.pxm = pxm; B.size = size;
   return B;
 }
 
 function run(inst, age, B, opt) {
   const ctx = {
-    age, B, pxm: opt.pxm, err: opt.err, measure: opt.measure, size: opt.size || 1, wall: opt.env && opt.env.wall || null,
+    age, B, pxm: opt.pxm, err: opt.err, cluster: opt.cluster || 1, measure: opt.measure, size: opt.size || 1, wall: opt.env && opt.env.wall || null,
     foliage: new Map(), cell: PX.cell / opt.pxm, mass: new Map(), r0: new Map(),
   };
   // семечко: лежит, пока не поднимется росток, потом уходит в землю
@@ -641,7 +641,7 @@ function buildLeaf(ctx, o, nodeP, stemR, A, O, angle, fxBase) {
   if (o.shade > 0) baseCol = scaleC(baseCol, 1 - o.shade * 0.6 * (1 - exposure(ctx, madd(bladeStart, dir, bl * 0.5), dir)));
   const fxLeaf = u => [fxBase + (pl + u * bl) * o.sway * 0.3, u * o.sway];
   // мелкий лист (или веточка-карточка, чьи листочки уже мельче ~4 px) — в облако листвы
-  if (lenPx < PX.leafCluster * (o.cluster > 1 ? 2.8 : 1)) {
+  if (lenPx < PX.leafCluster * ctx.cluster * (o.cluster > 1 ? 2.8 : 1)) {
     addFoliage(ctx, madd(bladeStart, dir, bl * 0.5), bl, bl * wid * 1.3 * (o.cluster > 1 ? 0.8 : 1), baseCol, o.light, fxLeaf(0.5)[0], o.pi);
     return;
   }
