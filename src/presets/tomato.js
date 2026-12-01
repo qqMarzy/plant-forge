@@ -11,8 +11,8 @@ const compoundLeaf = (id, place, length) => part('axis', 'Сложный лис�
 }, [
   part('leaf', 'Листочки', id + '-lf', {
     attach: 'nodes', from: 0.2, to: 0.8, perNode: 2, randomTurn: false, phase: 90, turn: 0,
-    angle: { v: 70, var: 0.08 }, length: { v: 0.14, var: 0.15, curve: [[0, 0.72], [1, 1]] },
-    width: 0.34, widest: 0.38, pointy: 0.62, petiole: 0.1, petioleWidth: 0.0018, thickness: 0.03,
+    angle: { v: 70, var: 0.08 }, length: { v: 0.17, var: 0.15, curve: [[0, 0.72], [1, 1]] },
+    width: 0.4, widest: 0.38, pointy: 0.62, petiole: 0.1, petioleWidth: 0.0018, thickness: 0.03,
     fold: 0.16, droop: { v: 26, var: 0.15 }, curl: 0.06, wave: 0.42, twist: 10,
     teeth: 9, teethDepth: 0.28, lobes: 2, lobeDepth: 0.2, veins: 0.65,
     delay: 0.15, duration: 1.4, irregular: 0.6, color: '#5d7542', colorLight: '#93a86a', colorYoung: '#8ba35a', sway: 0.8,
@@ -71,10 +71,10 @@ export default {
     compoundLeaf('tm-l', {
       attach: 'nodes', from: 0.06, to: 0.97, perNode: 1, turn: 137.5,
       angle: { v: 62, var: 0.06, curve: [[0, 1.2], [1, 0.75]] },
-    }, { v: 0.48, var: 0.12, curve: [[0, 0.55], [0.35, 1], [1, 0.62]] }),
+    }, { v: 0.55, var: 0.12, curve: [[0, 0.55], [0.35, 1], [1, 0.62]] }),
     truss('tm-t'),
     part('axis', 'Пасынки', 'tm-side', {
-      attach: 'nodes', from: 0.18, to: 0.6, perNode: 1, skip: 0.6, turn: 137.5, angle: { v: 48, var: 0.06 },
+      attach: 'nodes', from: 0.15, to: 0.7, perNode: 1, skip: 0.35, turn: 137.5, angle: { v: 48, var: 0.06 },
       length: { v: 0.55, var: 0.15 }, internodes: 5, spacing: 0.1, thickness: 0.012, tip: 0.5, swell: 0.18, cap: 0.3,
       curvature: 20, gravity: 0.15, wobble: 8, nod: 14, sag: 0.3, delay: 1.5, duration: 4,
       colorBase: '#728a48', color: '#7d9150', colorYoung: '#9db065', sway: 0.45,

@@ -101,7 +101,7 @@ function compileAxis(ctx, part, seed, pos, birth, isRoot) {
     curvature: P('curvature'), bendAz: rng.range(0, TAU), gravity: P('gravity'), nod: P('nod'),
     colBase: ctx.conv(P('colorBase')), col: ctx.conv(P('color')), colYoung: ctx.conv(P('colorYoung')),
     sway: P('sway'),
-    pipe: P('pipe'), sag: P('sag'), coil: P('coil'), helix: P('helix'), bark: P('bark'),
+    pipe: P('pipe'), sag: P('sag'), coil: P('coil'), helix: P('helix'), bark: P('bark'), climb: P('climb'),
     kids: [], end: t0 + D, areoles: null,
   };
   o.rnd = rng.next();
@@ -216,7 +216,7 @@ function compileLeaf(ctx, part, seed, pos, birth) {
     tipCol: ctx.conv(P('tipColor')), tipAmount: P('tipAmount'), tint: rng.next() * 0.15,
     teethCode: edgeCode(P('teeth'), P('teethDepth')), lobeCode: edgeCode(P('lobes'), P('lobeDepth')),
     notch: P('notch'), heart: P('heart'), veins: P('veins'), rnd: rng.next(),
-    cluster: P('cluster'), widest: P('widest'), pointy: P('pointy'),
+    cluster: P('cluster'), widest: P('widest'), pointy: P('pointy'), shade: P('shade'),
   };
 }
 

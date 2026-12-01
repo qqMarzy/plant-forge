@@ -413,12 +413,15 @@ void main() {
       N = normalize(N + (Tv * q.x - Tu * q.y) * bump * 0.9 * fade);
       col *= mix(1.0, 0.78 + 0.34 * bump, fade);
     }
-    if (vSh.x > 0.0) {                                  // кора: продольные трещины с изгибами
-      float nz = sin(u * 6.3 + v * 6.2832) * 0.18 + sin(u * 15.1 + rnd * 9.0) * 0.07;
-      float x = v * vSh.y + nz, d = abs(fract(x + 0.5) - 0.5);
-      float fis = 1.0 - smoothstep(0.03, 0.12 + fwidth(x), d);
-      float plates = 0.5 + 0.5 * sin(u * 37.0 + floor(x) * 2.3);
-      col *= 1.0 - vSh.x * (0.42 * fis + 0.1 * plates);
+    if (vSh.x > 0.0) {                                  // кора: мягкие пятна и поперечные тёмные чёрточки (как у берёзы)
+      float cu = u * 24.0, cv = v * max(4.0, vSh.y * 0.6) + 0.5 * mod(floor(cu), 2.0);
+      vec2 id = floor(vec2(cu, cv)), f = fract(vec2(cu, cv)) - 0.5;
+      float hs = h11(id.x * 7.13 + id.y * 3.71 + rnd * 11.0);
+      float len = 0.18 + 0.28 * hs;
+      float dash = (1.0 - smoothstep(0.07, 0.13, abs(f.x))) * (1.0 - smoothstep(len - 0.06, len, abs(f.y))) * step(0.4, hs);
+      dash *= 1.0 - smoothstep(0.25, 0.7, max(fwidth(cu), fwidth(cv)));
+      float blot = 0.5 + 0.5 * sin(u * 6.0 + sin(v * 12.566 + rnd * 5.0) * 1.5) * sin(v * 18.85 + u * 2.5);
+      col *= 1.0 - vSh.x * (0.6 * dash + 0.14 * blot);
     }
     if (vSh2.x > 0.5) {                                 // рёбра кактуса
       float th = v * 2.0 * PI;
@@ -576,6 +579,29 @@ void main() {
   c = mix(c, hx(240.0, 230.0, 218.0), 0.55 * (1.0 - clamp(length(d) / 0.6, 0.0, 1.0)));
   o = vec4(c, 1.0);
 }`;
+// стена-опора позади растения: плоскость z = const, принимает тени
+const WALL_VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+uniform mat4 uVP, uLVP; uniform vec4 uWall;
+out vec3 vP; out vec4 vL;
+void main() { vec3 p = vec3(aPos.x * uWall.y, aPos.y * uWall.z, uWall.x); vP = p; vL = uLVP * vec4(p, 1.0); gl_Position = uVP * vec4(p, 1.0); }`;
+const WALL_FS = `#version 300 es
+precision highp float;
+in vec3 vP; in vec4 vL;
+uniform vec3 uWallCol, uShadowCol; uniform vec4 uWall;
+out vec4 o;
+${SHADOW}
+${SRGB}
+void main() {
+  vec2 c = floor(vec2(vP.x * 4.0 + 0.5 * mod(floor(vP.y * 8.0), 2.0), vP.y * 8.0));
+  float n = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
+  vec2 f = abs(fract(vec2(vP.x * 4.0 + 0.5 * mod(floor(vP.y * 8.0), 2.0), vP.y * 8.0)) - 0.5);
+  float seam = 1.0 - smoothstep(0.44, 0.49, max(f.x, f.y));
+  vec3 col = uWallCol * (0.95 + 0.06 * n) * (0.94 + 0.06 * seam);
+  col *= 0.86 + 0.14 * smoothstep(0.0, 0.6, vP.y);
+  col = mix(col, uShadowCol, 0.35 * (1.0 - shadowAt(vL)));
+  o = vec4(toSRGB(col), 1.0);
+}`;
 const FLOOR_VS = `#version 300 es
 layout(location=0) in vec3 aPos;
 uniform mat4 uVP, uLVP; uniform float uR;
@@ -630,6 +656,15 @@ export class Viewer {
     this.impDepth = compile(gl, IMP_VS, IMP_DEPTH_FS);
     this.floor = compile(gl, FLOOR_VS, FLOOR_FS);
     this.bg = compile(gl, BG_VS, BG_FS);
+    this.wallP = compile(gl, WALL_VS, WALL_FS);
+    this.wallVao = gl.createVertexArray();
+    gl.bindVertexArray(this.wallVao);
+    const wb = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, wb);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 0, 0, 1, 1, 0, -1, 1, 0]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    this.wall = null;   // { z, w, h } — стена-опора
     this.bgVao = gl.createVertexArray();
 
     this.vao = gl.createVertexArray();
@@ -837,6 +872,16 @@ export class Viewer {
       gl.drawElements(gl.TRIANGLES, this.countImp, gl.UNSIGNED_INT, this.count * 4);
     }
     gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
+    if (this.wall) {
+      const P = this.wallP;
+      gl.useProgram(P.p);
+      gl.uniformMatrix4fv(P.u.uVP, false, vp); gl.uniformMatrix4fv(P.u.uLVP, false, lvp);
+      gl.uniform4f(P.u.uWall, this.wall.z, this.wall.w, this.wall.h, 0);
+      gl.uniform3fv(P.u.uWallCol, lin('#e6ddd0')); gl.uniform3fv(P.u.uShadowCol, this.shadowCol);
+      gl.uniform1i(P.u.uShadow, 0);
+      gl.bindVertexArray(this.wallVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
     const F = this.floor;
     const plantSize = Math.max(0.5, Math.hypot(b.max[0] - b.min[0], b.max[2] - b.min[2]), b.max[1] * 0.6);
     gl.useProgram(F.p);

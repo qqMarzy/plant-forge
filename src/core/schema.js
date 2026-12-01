@@ -100,6 +100,8 @@ export const TYPES = {
       { key: 'wobble', label: 'Извилистость', group: 'bend', type: 'angle', min: 0, max: 40, step: 0.5, def: 4 },
       { key: 'nod', label: 'Поникание молодой верхушки', group: 'bend', type: 'angle', min: 0, max: 60, step: 1, def: 12,
         hint: 'Пока растёт, кончик клонится, потом выпрямляется — это и даёт «живость»' },
+      { key: 'climb', label: 'Цепкость', group: 'bend', type: 'number', min: 0, max: 1, step: 0.01, def: 0,
+        hint: 'Лазает по опорам: рядом со стеной ось поворачивает к ней, цепляется и ползёт вверх. Без опоры — растёт как обычно' },
       { key: 'sag', label: 'Прогиб под плодами', group: 'bend', type: 'number', min: 0, max: 1, step: 0.01, def: 0,
         hint: 'Ось клонится под весом своих плодов: чем они тяжелее, а ось тоньше, тем сильнее. Плоды ещё маленькие — ось прямая' },
       { key: 'coil', label: 'Завиток на конце', group: 'bend', type: 'angle', min: 0, max: 720, step: 5, def: 0,
@@ -164,6 +166,8 @@ export const TYPES = {
       { key: 'tipColor', label: 'Цвет кончика', group: 'color', type: 'color', def: '#b06a6a' },
       { key: 'tipAmount', label: 'Сколько кончика окрашено', group: 'color', type: 'number', min: 0, max: 1, step: 0.01, def: 0 },
       { key: 'veins', label: 'Жилки', group: 'color', type: 'number', min: 0, max: 1, step: 0.01, def: 0.5 },
+      { key: 'shade', label: 'Тень внутри кроны', group: 'color', type: 'number', min: 0, max: 1, step: 0.01, def: 0,
+        hint: 'Листья в глубине кроны, у ствола и смотрящие вниз темнее, снаружи и сверху — светлее. Крона читается объёмной; стоит ноль полигонов' },
 
       { key: 'irregular', label: 'Неровность', group: 'life', type: 'number', min: 0, max: 1, step: 0.01, def: 0.5,
         hint: 'Скрутка, изгиб вбок и разные половинки — чтобы листья не были одинаковыми' },

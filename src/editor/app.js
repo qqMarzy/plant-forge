@@ -27,7 +27,10 @@ const S = {
   dirty: true, meshDirty: true, interactive: false, boundsAt: 0,
   buildMs: 0, lastBuild: 0, tris: 0, plantH: 1, size: 0.5, lodTris: null, lodTrisAt: 0,
   detail: (() => { try { return +localStorage.getItem('plantforge.detail') || 1; } catch (e) { return 1; } })(),
+  wall: (() => { try { return localStorage.getItem('plantforge.wall') === '1'; } catch (e) { return false; } })(),
 };
+const WALL_Z = -0.18;
+const env = () => S.wall ? { wall: { z: WALL_Z } } : null;
 const LOD_MODES = ['auto', 0, 1, 2, 3];
 
 let viewer, B, Bb, els = {};
@@ -100,8 +103,9 @@ function recompile() {
 }
 function updateBounds() {
   if (!S.inst) return;
-  const b = measurePlant(S.inst, S.inst.days);
+  const b = measurePlant(S.inst, S.inst.days, env());
   if (isFinite(b.min[0])) { viewer.setBounds(b.min, b.max); S.plantH = Math.max(0.2, b.max[1]); }
+  viewer.wall = S.wall ? { z: WALL_Z, w: Math.max(2.5, Math.max(Math.abs(b.min[0]), Math.abs(b.max[0])) * 1.35), h: Math.max(2.5, S.plantH * 1.25) } : null;
   S.boundsAt = performance.now();
   S.lodTrisAt = performance.now() + 700;      // число треугольников по уровням — чуть позже, когда правки стихнут
 }
@@ -117,8 +121,8 @@ function autoLod() {
 // сколько треугольников у взрослого растения на каждом уровне
 function countLodTris() {
   if (!S.inst) return;
-  const size = plantSize(measurePlant(S.inst, S.inst.days));
-  S.lodTris = LODS.map((_, l) => buildMesh(S.inst, S.inst.days, { lod: l, size, detail: S.detail, builder: Bb }).tris);
+  const size = plantSize(measurePlant(S.inst, S.inst.days, env()));
+  S.lodTris = LODS.map((_, l) => buildMesh(S.inst, S.inst.days, { lod: l, size, detail: S.detail, builder: Bb, env: env() }).tris);
   if (els.lodTris && els.lodTris.isConnected) els.lodTris.replaceChildren(...lodTrisView());
 }
 function lodTrisView() {
@@ -143,10 +147,10 @@ function tick(dt, now) {
     const t0 = performance.now();
     try {
       const age = S.inst.days * S.ageT;
-      S.size = plantSize(measurePlant(S.inst, age));
+      S.size = plantSize(measurePlant(S.inst, age, env()));
       const l2 = autoLod();
       if (l2 !== S.lod) S.lod = l2;
-      buildMesh(S.inst, age, { lod: S.lod, size: S.size, detail: S.detail, builder: B }); viewer.setMesh(B);
+      buildMesh(S.inst, age, { lod: S.lod, size: S.size, detail: S.detail, builder: B, env: env() }); viewer.setMesh(B);
     } catch (e) { console.error(e); toast('Ошибка сборки: ' + e.message); }
     S.buildMs = S.buildMs * 0.7 + (performance.now() - t0) * 0.3;
     S.lastBuild = now; S.meshDirty = false; S.tris = B.tris;
@@ -198,6 +202,10 @@ function persist() {
 function loadSpecies(sp, libId = null, keepHistory = true) {
   if (keepHistory && S.species) { S.undo.push(snap0()); S.redo = []; }
   S.species = store.validate(clone(sp)); S.libId = libId;
+  // лазающему растению сразу ставим стену-опору (выключить можно в настройках просмотра)
+  let climbs = false;
+  walkParts(S.species.root, p => { if (p.type === 'axis' && baseParam(p, 'climb') > 0) climbs = true; });
+  if (climbs && !S.wall) S.wall = true;
   S.sel = null; S.view = 'tree'; S.ageT = 1; S.playing = false;
   S.dirty = true; recompile(); viewer.fit(); persist(); renderAll();
   els.age.setT(1);
@@ -602,6 +610,12 @@ function openSettings() {
     h('div', { class: 'sec' }, 'Детализация (LOD)'),
     h('div', { class: 'chips' }, lodBtns),
     h('div', { class: 'note' }, 'В авто-режиме уровень выбирается по тому, какую долю экрана занимает растение, — так же, как LODGroup в Unity. Пока двигаешь ползунок, крупное растение временно упрощается, чтобы всё шло плавно.'),
+    h('div', { class: 'sec' }, 'Опора'),
+    h('label', { class: 'tg' }, h('input', { type: 'checkbox', checked: S.wall, onchange: e => {
+      S.wall = e.target.checked; S.meshDirty = true; updateBounds(); viewer.fit();
+      try { localStorage.setItem('plantforge.wall', S.wall ? '1' : '0'); } catch (err) { /* приватный режим */ }
+    } }), h('span', { class: 'sw' }), h('span', null, 'Стена-опора позади растения')),
+    h('div', { class: 'note' }, 'Лазающие растения (параметр «Цепкость» у оси) цепляются за стену и ползут по ней вверх. Остальные просто в неё упираются. В игре опорами станут подставки, стены и предметы.'),
     h('div', { class: 'sec' }, 'Качество'),
     h('div', { class: 'chips' }, detBtns),
     h('div', { class: 'note' }, 'Множитель детализации для всех уровней: меньше — легче и грубее, больше — тяжелее и глаже. Влияет только на число полигонов, вид растения не меняется.'),
