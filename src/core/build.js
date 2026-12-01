@@ -21,7 +21,7 @@ import {
 } from './math.js';
 import {
   MeshBuilder, KIND, SPR, AXIAL, DISK, ribShape, emitTube, emitBladeStrip, emitLathe, emitRevolve,
-  emitSprite, emitCard, emitRibbon, emitImpostor,
+  emitSprite, emitCard, emitRibbon, emitImpostor, emitLens,
 } from './mesh.js';
 
 // Уровни детализации. px — высота растения на экране (в пикселях при 1080 строк),
@@ -41,12 +41,13 @@ export const PX = {
   tube: 5,          // радиус оси меньше — лента к камере (2 треугольника на отрезок)
   thin: 5,          // то же для черешков, цветоножек и плодоножек (по средней толщине)
   thinLen: 4,       // черешок короче — не рисуем (его закрывают лист и стебель)
+  vein: 3,          // черешок с главной жилкой толще этого (средний радиус) — трубкой, иначе черешок лентой
   min: 0.6,         // орган меньше — не рисуем вовсе
   leafCluster: 5,   // лист короче — уходит в облако листвы
   cell: 15,         // размер ячейки облака листвы
   flowerCard: 14,   // головка цветка меньше — плоская карточка с рисунком
   fruitSprite: 8,   // радиус плода меньше — карточка-шарик
-  needle: 40,       // колючка длиннее — каждая игла отдельной карточкой
+  needle: 50,       // колючка длиннее — каждая игла отдельной карточкой
   star: 10,         // пучок больше — карточка-звёздочка; меньше — точки-ареолы в шейдере тела
   ribs: 7,          // рёбра глубже — геометрией; мельче — их рисует шейдер
 };
@@ -484,6 +485,32 @@ function thinTube(ctx, cs, ts, n0, rads, col, fx, rnd, cap) {
   B.mat(KIND.SOLID, rnd);
   emitTube(B, { cs, ts, ns, bs, rads, cols, fx, arcs }, ringSegs(rMaxPx, err, 3, 8), 0, 0, 0, cap ? rads[rads.length - 1] * 0.7 : 0, cap ? 1 : 0);
 }
+// Черешок и главная жилка — одна трубка: начинается внутри стебля с утолщением,
+// идёт по черешку и уходит в лист по средней линии, сужаясь к нулю.
+// Так лист не «приклеен»: стебель плавно переходит в него и даёт объём.
+function veinTube(ctx, cs, ts, n0, rads, cols, fx, rnd, petioleN) {
+  const { B, pxm, err } = ctx;
+  if (ctx.measure || cs.length < 2) return;
+  let rSum = 0, rMax = 0;
+  for (let j = 0; j < cs.length; j++) { rSum += rads[j]; rMax = Math.max(rMax, rads[j]); }
+  const arcs = [0];
+  for (let j = 1; j < cs.length; j++) arcs.push(arcs[j - 1] + vlen(sub(cs[j], cs[j - 1])));
+  if (rSum / cs.length * pxm >= PX.vein) {
+    const ns = [], bs = [];
+    let nn = n0;
+    for (let j = 0; j < cs.length; j++) {
+      nn = norm(sub(nn, mul(ts[j], dot(nn, ts[j]))), perp(ts[j]));
+      ns.push(nn); bs.push(cross(ts[j], nn));
+    }
+    B.mat(KIND.SOLID, rnd, [0, 0, 0.15, 0]);
+    emitTube(B, { cs, ts, ns, bs, rads, cols, fx, arcs }, ringSegs(rMax * pxm, err, 3, 8), 0, 0, 0, 0, 0);
+    return;
+  }
+  // тонкая: только черешок лентой (жилку дорисует шейдер листа)
+  const n = Math.max(2, petioleN);
+  if (arcs[n - 1] * pxm < PX.thinLen) return;
+  emitRibbon(B, cs.slice(0, n), ts.slice(0, n), rads.slice(0, n), cols.slice(0, n), fx.slice(0, n), arcs.slice(0, n), rnd);
+}
 // изогнутая кривая Эрмита, разбитая по пикселям
 function hermiteCurve(ctx, a, ta, b, tb, maxSegs) {
   const span = vlen(sub(b, a));
@@ -504,27 +531,24 @@ function buildLeaf(ctx, o, nodeP, stemR, A, O, angle, fxBase) {
   if (total < 1e-4) return;
   B.part = o.pi;
   const phi = lerp(0.2, angle + o.angJ, smooth(g * 1.15));
-  const start = madd(nodeP, O, stemR * 0.4);
+  const start = madd(nodeP, O, stemR * 0.2);          // основание — внутри стебля
   let dir = norm(add(mul(A, Math.cos(phi)), mul(O, Math.sin(phi))));
   dir = norm(keepAbove(dir, start, total * 0.8, FLOOR + 0.004), dir);
   let side0 = norm(cross(A, O), perp(dir));
   side0 = norm(sub(side0, mul(dir, dot(side0, dir))), perp(dir));
   const pl = total * o.petiole;
   const pr = Math.min(o.petioleWidth, stemR * 0.42) * Math.sqrt(g);
-  let bladeStart = start;
-  if (pl > 1e-4 && pr > 1e-5 && !(o.cluster > 1 && pl * pxm < 25)) {
-    // черешок выходит из стебля почти вдоль него и плавно отгибается к листу
-    const pEnd = madd(start, dir, pl + stemR * 0.6);
+  // черешок: выходит из стебля почти вдоль него и плавно отгибается к листу
+  let bladeStart = madd(start, dir, stemR * 0.6), pet = null;
+  if (pl > 1e-4 && pr > 1e-5) {
+    const pEnd = madd(start, dir, pl + stemR * 0.8);
     const span = vlen(sub(pEnd, start));
-    const { cs, ts } = hermiteCurve(ctx, start, mul(norm(add(mul(A, 0.55), mul(dir, 0.45))), span), pEnd, mul(dir, span), 4);
-    const rads = cs.map((_, k) => pr * (0.9 + 0.9 * Math.pow(1 - k / (cs.length - 1), 3)));
-    const fx = cs.map((_, k) => fxBase + k / (cs.length - 1) * pl * o.sway * 0.3);
-    thinTube(ctx, cs, ts, side0, rads, mixC(o.col, o.light, 0.45), fx, o.rnd, true);
+    pet = hermiteCurve(ctx, start, mul(norm(add(mul(A, 0.55), mul(dir, 0.45))), span), pEnd, mul(dir, span), 4);
     bladeStart = pEnd;
   }
   const bl = Math.max(1e-4, total - pl);
   const wid = bl * o.width * lerp(0.35, 1, smooth(g));
-  if (ctx.measure) { B.grow(bladeStart, wid); B.grow(madd(bladeStart, dir, bl), wid); return; }
+  if (ctx.measure) { B.grow(start, pr * 2); B.grow(bladeStart, wid); B.grow(madd(bladeStart, dir, bl), wid); return; }
 
   const lenPx = bl * pxm, widPx = wid * pxm;
   if (lenPx < PX.min) return;
@@ -563,28 +587,51 @@ function buildLeaf(ctx, o, nodeP, stemR, A, O, angle, fxBase) {
     return under ? mixC(c, o.light, 0.35) : c;
   };
   const thick = o.thickness * 2 * wid;
-  if (round > 0.3 && thick * pxm > 2.5 && lenPx > 24) {
-    // мясистый лист суккулента: две пластины — верх и низ, между ними толщина
-    const opt = {
-      rows: Math.max(rows, clamp(Math.round(Math.sqrt(lenPx / 25)), 1, 4)), cols: widPx > 50 ? 5 : 3,
-      len: bl, wid, bend, bendPow: 1.6, lateral: o.lateral * g, twist: o.twist * g, asym: o.asym, fold, thick,
-      fx: fxLeaf, rnd: o.rnd, color,
-      sh: [o.shapeA, o.shapeB, o.teethCode, o.lobeCode], sh2: [o.notch, 4, o.heart, 0],
-    };
-    emitBladeStrip(B, bladeStart, dir, side0, opt);
-    emitBladeStrip(B, bladeStart, dir, side0, Object.assign(opt, { under: true }));
+  if (round > 0.3 && thick * pxm > 3 && lenPx > 60) {
+    // мясистый лист суккулента вблизи: замкнутая линза — объём без дыр
+    emitLens(B, bladeStart, dir, side0, {
+      rows: clamp(Math.round(Math.sqrt(lenPx) * 0.55), 4, 12), segs: widPx > 100 ? 10 : widPx > 40 ? 8 : 6,
+      len: bl, wid, thick, A: o.shapeA, Bx: o.shapeB, bend, bendPow: 1.6, twist: o.twist * g,
+      fold: Math.max(0, fold) * 0.8, keel: 0.5, channel: 0.4, gloss: 0.12, fx: fxLeaf, rnd: o.rnd,
+      color: (u, v, under) => mixC(color(u, v, under), scaleC(baseCol, 0.88), Math.pow(Math.abs(v), 4) * 0.25),
+    });
     return;
   }
+  // объём: вблизи пластина выгнута (края ниже жилки) — пять столбцов вершин; шейдер дорисовывает
+  // скругление светом. Вдали — плоская лента из двух столбцов.
+  const dome = 0.16;
   const curlPx = (Math.abs(curl) + wave) * widPx;
-  let cols = Math.abs(fold) * widPx > 2.5 || curlPx > 2 ? 3 : 2;
-  if (widPx > 40 && Math.abs(curl) * widPx > 4) cols = 5;
-  emitBladeStrip(B, bladeStart, dir, side0, {
+  let cols = Math.abs(fold) * widPx > 2.5 || curlPx > 2 || dome * widPx > 2 ? 3 : 2;
+  if (widPx > 26 && (Math.abs(curl) + Math.abs(fold) * 0.5 + dome) * widPx > 4) cols = 5;
+  const blade = emitBladeStrip(B, bladeStart, dir, side0, {
     rows, cols, len: bl, wid, bend, bendPow: 1.6, lateral: o.lateral * g, twist: o.twist * g, asym: o.asym,
-    fold, cup: 0, curl, wave, waveFreq: 7, wavePhase: o.phase,
+    fold, cup: -dome, curl, wave, waveFreq: 7, wavePhase: o.phase,
     fx: fxLeaf, color, rnd: o.rnd,
     sh: [o.shapeA, o.shapeB, o.teethCode, o.lobeCode],
-    sh2: [o.notch, Math.min(0.99, o.wave * 0.9), o.heart, o.veins],
+    sh2: [o.notch, Math.min(0.99, o.wave * 0.9), o.heart, Math.round(clamp(0.45 + Math.abs(fold) * 0.4, 0, 1) * 10) + Math.min(0.99, o.veins)],
   });
+  // черешок + главная жилка одной трубкой (у узких листьев злаков жилку рисует только шейдер)
+  if (!pet && o.width < 0.15) return;
+  const rv = pr > 1e-5 ? pr : Math.min(stemR * 0.3, wid * 0.09);
+  const midLen = 0.72;
+  const cs = [], ts = [], rads = [], cols2 = [], fx = [];
+  const vcol = mixC(o.col, o.light, 0.4);
+  if (pet) {
+    for (let k = 0; k < pet.cs.length; k++) {
+      const t = k / (pet.cs.length - 1);
+      cs.push(pet.cs[k]); ts.push(pet.ts[k]); rads.push(rv * (1 + 0.85 * Math.pow(1 - t, 3)));
+      cols2.push(vcol); fx.push(fxBase + t * pl * o.sway * 0.3);
+    }
+  } else { cs.push(start); ts.push(dir); rads.push(rv * 1.6); cols2.push(vcol); fx.push(fxBase); }
+  const nb = blade.mids.length - 1, petN = cs.length;
+  for (let k = 1; k <= nb; k++) {
+    const u = k / nb;
+    if (u > midLen + 1e-6 && k > 1) break;
+    const t = Math.min(1, u / midLen);
+    cs.push(blade.mids[k]); ts.push(blade.tans[k]); rads.push(rv * lerp(1, 0.12, Math.pow(t, 0.8)));
+    cols2.push(mixC(vcol, baseCol, t * 0.6)); fx.push(fxLeaf(u)[0]);
+  }
+  veinTube(ctx, cs, ts, blade.Ns[0], rads, cols2, fx, o.rnd, petN);
 }
 
 // ---------- цветок ----------
@@ -615,7 +662,8 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
   const S = o.size;
   const recR = lerp(rT, o.center * lerp(0.8, 1, op) + rT * 0.3, smooth(bud));
   const recH = (0.07 * (S / 0.36) + 0.004) * smooth(bud);
-  const c0 = madd(c, A, recH);
+  const tubeH = S * o.tube * smooth(bud);                 // трубка цветка (у кактуса — с чешуйками)
+  const c0 = madd(c, A, recH + tubeH);
   const kidsFruit = () => {
     for (const kd of o.kids) {
       if (age <= kd.o.birth || kd.o.kind !== 'fruit') continue;
@@ -626,7 +674,7 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
   if (ctx.measure) { B.grow(c0, S * 1.1 * smooth(bud) + recR); kidsFruit(); return; }
 
   // мелкая головка — одна карточка с рисунком цветка (или бутона)
-  const headR = S * smooth(bud) * (1 - 0.45 * wi) + recR;
+  const headR = S * smooth(bud) * (1 - 0.45 * wi) + recR + tubeH * 0.3;
   const headPx = headR * 2 * pxm;
   if (headPx < PX.flowerCard) {
     if (headPx > PX.min * 2) {
@@ -649,12 +697,23 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
   }
 
   // цветоложе (когда наливается плод, его закрывает плод — не рисуем)
-  B.mat(KIND.SOLID, o.rnd);
   const recPx = recR * pxm;
-  if (fg < 0.3) emitLathe(B, c, A, nR, bR, recPx > 10
-    ? [[rT, 0], [lerp(rT, recR * 0.6, 0.5), recH * 0.35], [recR * 0.85, recH * 0.8], [recR * 0.9, recH], [recR * 0.5, recH * 1.08], [0, recH * 1.1]]
-    : [[rT, 0], [recR * 0.85, recH * 0.8], [recR * 0.55, recH * 1.06], [0, recH * 1.1]],
-    ringSegs(recPx, err, 4, 14), () => o.sepalCol, fxF);
+  if (tubeH > 1e-5) {
+    // трубка: плавная «ваза» от стебля к цветку, чешуйки черепицей рисует шейдер
+    const tR = Math.max(recR * 0.62, rT * 1.15), T = tubeH;
+    const prof = [[rT * 1.05, 0], [lerp(rT, tR, 0.7), T * 0.22], [tR, T * 0.55], [tR * 1.05, T * 0.85], [recR * 0.85, T + recH * 0.7],
+      [recR * 0.9, T + recH], [recR * 0.5, T + recH * 1.08], [0, T + recH * 1.1]];
+    B.mat(KIND.SOLID, o.rnd, [-2, 0, 0.1, 0]);
+    emitLathe(B, c, A, nR, bR, recPx > 6 ? prof : [prof[0], prof[2], prof[4], prof[7]], ringSegs(recPx, err, 5, 14),
+      t => mixC(o.sepalCol, o.petalBase, smooth(t * 1.2) * 0.75), fxF);
+  } else if (fg < 0.3) {
+    // цветоложе (когда наливается плод, его закрывает плод — не рисуем)
+    B.mat(KIND.SOLID, o.rnd);
+    emitLathe(B, c, A, nR, bR, recPx > 10
+      ? [[rT, 0], [lerp(rT, recR * 0.6, 0.5), recH * 0.35], [recR * 0.85, recH * 0.8], [recR * 0.9, recH], [recR * 0.5, recH * 1.08], [0, recH * 1.1]]
+      : [[rT, 0], [recR * 0.85, recH * 0.8], [recR * 0.55, recH * 1.06], [0, recH * 1.1]],
+      ringSegs(recPx, err, 4, 14), () => o.sepalCol, fxF);
+  }
   if (bud <= 0) return;
 
   // чашелистики
@@ -666,12 +725,12 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
     const len = S * o.sepalSize * sp.lenS * smooth(bud);
     if (len * pxm < 1.5) continue;
     const bend = lerp(-0.2, 0.3, op);
-    emitBladeStrip(B, madd(madd(c0, O, recR * 0.75), A, -recH * 0.3), d, norm(cross(A, O)), {
+    emitBladeStrip(B, madd(madd(c0, O, recR * 0.75), A, -recH * 0.3 - tubeH * 0.08), d, norm(cross(A, O)), {
       rows: arcSegs(len * pxm, Math.abs(bend), err, 4), cols: len * 0.42 * pxm > 14 ? 3 : 2,
       len, wid: len * 0.42, bend, bendPow: 1.5, fold: 0.15, cup: 0.3, twist: sp.twist * op,
       fx: u => [fxF, u * o.sway * 0.4], rnd: o.rnd,
       color: u => mixC(scaleC(o.sepalCol, 0.9), o.sepalCol, u),
-      sh: [Math.log(0.5) / Math.log(0.45), 1.4, 0, 0], sh2: [0, 2, 0, 0],
+      sh: [Math.log(0.5) / Math.log(0.45), 1.4, 0, 0], sh2: [0, 2, 0, 4],
     });
   }
 
@@ -692,11 +751,14 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
       const bend = lerp(-0.45, o.curl, oo) + wi * 0.5;
       const widPx = lenP * o.width * pxm, cup = lerp(1.0, o.cup, oo);
       const rows = arcSegs(lenPx, Math.abs(bend) + Math.abs(pt.lateral * oo) + Math.abs(pt.twist * oo) * 0.5, err, 8);
+      // объём: желобок по середине и выгнутое сечение — вблизи пятью столбцами вершин
+      const crease = 0.08;
+      const pcols = (cup + crease) * widPx > 2.5 * err ? (widPx > 40 ? 5 : 3) : 2;
       emitBladeStrip(B, madd(madd(c0, O, recR * 0.45), A, pt.layer * 0.01 * (S / 0.36)), d, norm(cross(A, O)), {
-        rows, cols: cup * widPx > err ? (widPx > 40 ? 5 : 3) : 2,
+        rows: pcols === 5 ? Math.max(rows, 3) : rows, cols: pcols,
         len: lenP, wid: lenP * o.width, bend, bendPow: 1.4,
         lateral: pt.lateral * oo, twist: pt.twist * oo, asym: pt.asym,
-        fold: 0, cup, curl: 0, wave: rows >= 5 ? o.ruffle * 0.2 * oo : 0, waveFreq: 9, wavePhase: pt.phase,
+        fold: crease, cup, curl: 0, wave: rows >= 5 ? o.ruffle * 0.2 * oo : 0, waveFreq: 9, wavePhase: pt.phase,
         fx: u => [fxF, u * o.sway * 0.6], rnd: o.rnd,
         color: u => {
           let col = mixC(o.petalBase, o.petal, smooth(u * 2.2));
@@ -704,7 +766,7 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
           col = mixC(col, o.sepalCol, tint * (1 - u * 0.6));
           return wi > 0 ? mixC(col, WITHERED, wi * 0.6) : col;
         },
-        sh: [o.shapeA, o.shapeB, fringe, 0], sh2: [o.notch, 2 + Math.min(0.99, o.ruffle), 0, o.veins],
+        sh: [o.shapeA, o.shapeB, fringe, 0], sh2: [o.notch, 2 + Math.min(0.99, o.ruffle), 0, 5 + Math.min(0.99, o.veins)],
       });
     }
   }
@@ -716,7 +778,7 @@ function buildFlower(ctx, o, base, dir, rTip, fxBase, surfN) {
     const prof = [];
     for (let q = 0; q <= K; q++) { const a = q / K * Math.PI / 2; prof.push([cr * Math.cos(a), cr * o.centerHeight * Math.sin(a)]); }
     const light = mixC(o.centerCol, [1, 0.97, 0.9], 0.25);
-    B.mat(KIND.SOLID, o.rnd, [0, 0, 0.15, 0]);
+    B.mat(KIND.SOLID, o.rnd, [-1, 0, 0.15, 0]);           // -1: шейдер рисует цветочки серединки бугорками
     emitLathe(B, madd(c0, A, -cr * 0.05), A, nR, bR, prof, ringSegs(cr * pxm, err, 4, 14), t => mixC(o.centerCol, light, t * 0.8), fxF);
   }
   kidsFruit();

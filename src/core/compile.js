@@ -253,7 +253,7 @@ function compileFlower(ctx, part, seed, pos, birth) {
     petalBase: ctx.conv(P('petalBase')), petal: ctx.conv(P('petal')), petalTip: ctx.conv(P('petalTip')),
     centerCol: ctx.conv(P('centerColor')), sepalCol: ctx.conv(P('sepalColor')),
     sway: P('sway'), phase: rng.range(0, TAU), petals, sepals, kids: [],
-    stalk: P('stalk'), notch: P('notch'), fringe: P('fringe'), veins: P('veins'), rnd: rng.next(),
+    stalk: P('stalk'), notch: P('notch'), fringe: P('fringe'), veins: P('veins'), rnd: rng.next(), tube: P('tube'),
   };
   for (const child of part.children || []) placeChildren(ctx, o, child);
   const wither = P('wither');

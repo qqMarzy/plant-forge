@@ -337,8 +337,9 @@ void main() {
     float petal = style > 1.0 && style < 3.0 ? 1.0 : 0.0;
     float u = vT.x, s = style > 5.0 ? 1.0 : bladeOutline(u, vSh, vSh2), av = abs(vT.y) / max(s, 0.05);
     float vein = 0.0;
-    if (style > 5.0) { col *= sTone; vein = sMid * 0.7; av = 0.3; }
-    else if (vSh2.w > 0.0) {
+    float veinS = fract(vSh2.w), roundS = floor(vSh2.w) * 0.1;      // сила жилок; скругление (объём)
+    if (style > 5.0) { col *= sTone; vein = sMid * 0.7; av = 0.3; veinS = max(veinS, 0.5); }
+    else if (veinS > 0.0) {
       if (petal < 0.5) {                                // лист: центральная и боковые жилки
         float mid = 1.0 - smoothstep(0.015, 0.07, av);
         float ph = u * 7.0 - av * 1.8 + rnd * 3.0;
@@ -350,7 +351,7 @@ void main() {
         vein = (1.0 - smoothstep(0.06, 0.16 + fwidth(av) * 6.0, dl)) * (1.0 - smoothstep(0.1, 0.65, u)) * 0.55;
       }
     }
-    col = mix(col, col * 1.24 + vec3(0.025, 0.03, 0.0), vein * vSh2.w);
+    col = mix(col, col * 1.24 + vec3(0.025, 0.03, 0.0), vein * veinS);
     col *= 1.0 - 0.12 * smoothstep(0.6, 1.0, av);
     if (style > 3.0) {                                  // мясистый: край скруглён наклоном нормали наружу
       if (!gl_FrontFacing) N = -N;
@@ -359,6 +360,12 @@ void main() {
       N = normalize(N + Tv * x * inversesqrt(1.0 - x * x) * 0.7);
       col *= 1.0 - 0.1 * x * x;
     } else if (!gl_FrontFacing) { N = -N; col = col * 1.15 + vec3(0.015); }
+    if (roundS > 0.0 && style < 3.0) {                  // объём светом: пластина «скатывается» от жилки к краям
+      vec3 Tu, Tv; uvFrame(vW, vT, N, Tu, Tv);
+      float x = clamp(vT.y / max(s, 0.05), -1.0, 1.0);
+      N = normalize(N + Tv * x * (0.35 + 0.65 * x * x) * roundS * 1.1);
+      col *= 1.0 - 0.08 * roundS * x * x;
+    }
     if (wr > 0.0) {                                     // мелкая рябь — только нормалью
       vec3 Tu, Tv; uvFrame(vW, vT, N, Tu, Tv);
       float ph = u * 21.0 + vT.y * 6.0 + rnd * 6.2832;
@@ -386,6 +393,26 @@ void main() {
   } else {                                              // обычная поверхность
     if (!gl_FrontFacing) N = -N;
     float u = vT.x, v = vT.y;
+    if (vSh.x < -1.5) {                                 // трубка цветка: чешуйки черепицей, острия вверх
+      float ru = u * 7.0, ri = floor(ru);
+      float a = v * 9.0 + 0.5 * mod(ri, 2.0);
+      vec2 q = vec2(fract(a) - 0.5, fract(ru));
+      float w = 0.52 * (1.0 - q.y * q.y);
+      float edge = smoothstep(w - 0.12, w, abs(q.x));
+      float fade = 1.0 - smoothstep(0.3, 0.9, max(fwidth(a), fwidth(ru)));
+      vec3 Tu, Tv; uvFrame(vW, vT, N, Tu, Tv);
+      N = normalize(N + (Tu * (0.55 - q.y) * 0.6 + Tv * q.x * 0.5) * fade);
+      col *= mix(1.0, (0.9 + 0.18 * q.y) * (1.0 - 0.16 * edge), fade);
+    } else if (vSh.x < -0.5) {                          // серединка цветка: трубчатые цветочки бугорками по кольцам
+      float ru = (1.0 - u) * 9.0, ri = floor(ru);
+      float a = v * max(5.0, floor(5.7 * (ri + 0.5))) + 0.5 * mod(ri, 2.0);
+      vec2 q = vec2(fract(a) - 0.5, fract(ru) - 0.5);
+      float bump = 1.0 - smoothstep(0.12, 0.5, length(q));
+      float fade = 1.0 - smoothstep(0.3, 0.9, max(fwidth(a), fwidth(ru)));
+      vec3 Tu, Tv; uvFrame(vW, vT, N, Tu, Tv);
+      N = normalize(N + (Tv * q.x - Tu * q.y) * bump * 0.9 * fade);
+      col *= mix(1.0, 0.78 + 0.34 * bump, fade);
+    }
     if (vSh.x > 0.0) {                                  // кора: продольные трещины с изгибами
       float nz = sin(u * 6.3 + v * 6.2832) * 0.18 + sin(u * 15.1 + rnd * 9.0) * 0.07;
       float x = v * vSh.y + nz, d = abs(fract(x + 0.5) - 0.5);
@@ -396,18 +423,20 @@ void main() {
     if (vSh2.x > 0.5) {                                 // рёбра кактуса
       float th = v * 2.0 * PI;
       vec2 rs = ribS(th, vSh2.x, abs(vSh.w), vSh2.y);
+      // у макушки рёбра сходятся и становятся мельче пикселя — там их рисунок плавно гасим (иначе муар)
+      float rf = 1.0 - smoothstep(0.2, 0.55, fwidth(v * vSh2.x));
       if (vSh.w > 0.0) {                                // вдали рёбер в геометрии нет — нормали по профилю
         vec3 Tu, Tv; uvFrame(vW, vT, N, Tu, Tv);
-        N = normalize(N * rs.x - Tv * rs.y);
+        N = normalize(N * mix(1.0, rs.x, rf) - Tv * rs.y * rf);
       }
-      col *= 1.0 - (1.0 - rs.x) * 1.5;                  // ложбинки темнее
-      if (vSh2.w > 0.0 && vSh.x <= 0.0) {               // ареолы вместо колючек вдали
+      col *= 1.0 - (1.0 - rs.x) * 1.5 * rf;             // ложбинки темнее
+      if (vSh2.w > 0.0 && vSh.x <= 0.0 && rf > 0.0) {   // ареолы вместо колючек вдали
         float a = (th - vSh2.y) * vSh2.x / (2.0 * PI);
         float ri = floor(a + 0.5), da = a - ri;
         ri = mod(ri, vSh2.x);
         float b = fract((u - vSh.y) / vSh2.z - 0.5 * mod(ri, 2.0) + 0.5) - 0.5;
         float d = length(vec2(da * 0.7, b));
-        col = mix(col, vec3(0.86, 0.82, 0.74), (1.0 - smoothstep(vSh2.w * 0.3, vSh2.w + fwidth(d), d)) * 0.8);
+        col = mix(col, vec3(0.86, 0.82, 0.74), (1.0 - smoothstep(vSh2.w * 0.3, vSh2.w + fwidth(d), d)) * 0.8 * rf);
       }
     }
     gloss = vSh.z;

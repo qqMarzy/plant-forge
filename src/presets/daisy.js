@@ -2,8 +2,8 @@ import { FORMAT } from '../core/schema.js';
 import { part } from './util.js';
 
 const head = {
-  petals: 21, layers: 1, width: 0.22, widest: 0.6, round: 0.55, open: { v: 92, var: 0.03 }, cup: 0.05, curl: 4, ruffle: 0.06,
-  center: 0.052, centerHeight: 0.9, sepals: 12, sepalSize: 0.32, bud: 1.0, bloom: 1.2,
+  petals: 22, layers: 1, width: 0.12, widest: 0.58, round: 0.5, open: { v: 90, var: 0.03 }, cup: 0.32, curl: 20, ruffle: 0.1, notch: 0.35,
+  center: 0.044, centerHeight: 0.42, sepals: 12, sepalSize: 0.32, bud: 1.0, bloom: 1.2,
   petalBase: '#efe9df', petal: '#f6f2ea', petalTip: '#fbf8f2', centerColor: '#e2b03a', sepalColor: '#7f9460', irregular: 0.45,
 };
 

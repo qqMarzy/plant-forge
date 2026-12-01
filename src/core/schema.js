@@ -191,6 +191,8 @@ export const TYPES = {
       { key: 'centerHeight', label: 'Выпуклость серединки', group: 'form', type: 'number', min: 0, max: 2, step: 0.01, def: 0.55 },
       { key: 'sepals', label: 'Чашелистики', group: 'form', type: 'int', min: 0, max: 12, def: 5 },
       { key: 'sepalSize', label: 'Размер чашелистиков', group: 'form', type: 'number', min: 0, max: 1.2, step: 0.01, def: 0.42 },
+      { key: 'tube', label: 'Трубка цветка', group: 'form', type: 'number', min: 0, max: 2, step: 0.01, def: 0,
+        hint: 'Вытянутое основание цветка, покрытое чешуйками (кактусы, фуксии). Длина — в долях размера цветка; чешуйки рисует шейдер' },
       { key: 'stalk', label: 'Цветоножка', group: 'form', type: 'number', min: 0, max: 0.4, step: 0.001, def: 0, unit: 'м',
         hint: 'Тонкий стебелёк между осью и цветком; под весом плода он изгибается' },
       { key: 'notch', label: 'Выемка на лепестке', group: 'edge', type: 'number', min: 0, max: 1, step: 0.01, def: 0 },

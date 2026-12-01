@@ -201,6 +201,7 @@ export function emitBladeStrip(B, base, dir0, side0, o) {
     if (under) { B.tri(a, a + 1, a + C); B.tri(a + 1, a + C + 1, a + C); }
     else { B.tri(a, a + C, a + 1); B.tri(a + 1, a + C, a + C + 1); }
   }
+  return { mids, tans, sides, Ns };
 }
 
 // ---------- объёмная пластина (мясистые листья суккулентов) ----------
@@ -345,4 +346,69 @@ export function emitImpostor(B, center, axis, R, H, col0, col1, lobes, dent, glo
   B.v(center, axis, col0, fb, ff, 1, 1); B.v(center, axis, col0, fb, ff, -1, 1);
   B.indicesImp.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
   B.grow(center, Math.max(R, H));
+}
+
+// ---------- мясистый лист: замкнутая «линза» без дыр ----------
+// Сечение — эллипс: ширина идёт точно по контуру листа, толщина — по профилю,
+// края верха и низа смыкаются. Ряды гуще у кончика и основания (там контур
+// поворачивает круче), нормали гладкие. o: rows, segs, len, wid, thick, A, Bx,
+// bend, bendPow, twist, fold (крылья вверх), keel (киль снизу), color(u, v, under), fx, rnd.
+export function emitLens(B, base, dir0, side0, o) {
+  const nu = Math.max(3, o.rows), segs = Math.max(4, o.segs) & ~1;
+  const NF = 24, fm = [], ft = [], fs = [];
+  let p = base, d = dir0, sd = side0;
+  const step = o.len / NF, bp = o.bendPow || 1.5, den = Math.pow(NF, bp);
+  for (let k = 0; k <= NF; k++) {
+    fm.push(p); ft.push(d); fs.push(sd);
+    if (k < NF) {
+      d = rot(d, sd, o.bend * (Math.pow(k + 1, bp) - Math.pow(k, bp)) / den);
+      if (o.twist) sd = rot(sd, d, o.twist / NF);
+      sd = norm(sub(sd, mul(d, dot(sd, d))), perp(d));
+      p = madd(p, d, step);
+    }
+  }
+  const lv = (a, b, t) => add(mul(a, 1 - t), mul(b, t));
+  const R = nu + 1, G = new Array(R * segs), us = [], cs = [], under = [], tans = [];
+  for (let k = 0; k <= nu; k++) {
+    const u = 0.5 - 0.5 * Math.cos(Math.PI * k / nu);
+    const x = u * NF, i = Math.min(NF - 1, Math.floor(x)), t = x - i;
+    const m = lv(fm[i], fm[i + 1], t), tg = norm(lv(ft[i], ft[i + 1], t), ft[i]);
+    let sv = norm(lv(fs[i], fs[i + 1], t), fs[i]);
+    sv = norm(sub(sv, mul(tg, dot(sv, tg))), perp(tg));
+    const N = norm(cross(tg, sv));
+    const sh = bladeOutline(u, o.A, o.Bx, 0, 0, 0);
+    const a = o.wid * sh, b = 0.5 * o.thick * Math.pow(sh, 0.75);
+    us.push(u); tans.push(tg);
+    for (let j = 0; j < segs; j++) {
+      const ph = j / segs * TAU, c = Math.cos(ph), sn = Math.sin(ph);
+      let y = b * sn + (o.fold || 0) * a * Math.abs(c) * 0.25;
+      if (sn < 0) y -= (o.keel || 0) * b * (1 - Math.abs(c));          // киль снизу
+      else y -= (o.channel || 0) * b * sn * (1 - Math.abs(c));          // желобок сверху
+      G[k * segs + j] = add(madd(m, sv, a * c), mul(N, y));
+      if (k === 0) { cs.push(c); under.push(sn < 0); }
+    }
+  }
+  B.mat(KIND.SOLID, o.rnd || 0, [0, 0, o.gloss || 0, 0]);
+  const fx = o.fx || (() => [0, 0]);
+  const nrm = new Array(R * segs);
+  for (let k = 1; k < nu; k++) for (let j = 0; j < segs; j++) {
+    const du = sub(G[(k + 1) * segs + j], G[(k - 1) * segs + j]);
+    const dp = sub(G[k * segs + (j + 1) % segs], G[k * segs + (j + segs - 1) % segs]);
+    nrm[k * segs + j] = norm(cross(dp, du), tans[k]);
+  }
+  // на кончике и у основания сечение стягивается в точку: каждая вершина берёт нормаль своего столбца,
+  // слегка повёрнутую вдоль листа, — иначе кончик выглядит гранёной пирамидкой
+  for (let j = 0; j < segs; j++) {
+    nrm[nu * segs + j] = norm(add(nrm[(nu - 1) * segs + j], mul(tans[nu], 0.7)));
+    nrm[j] = norm(add(nrm[segs + j], mul(tans[0], -0.7)));
+  }
+  const b0 = B.vc;
+  for (let k = 0; k <= nu; k++) {
+    const [fb, ff] = fx(us[k]);
+    for (let j = 0; j < segs; j++) B.v(G[k * segs + j], nrm[k * segs + j], o.color(us[k], cs[j], under[j]), fb, ff, us[k], cs[j]);
+  }
+  for (let k = 0; k < nu; k++) for (let j = 0; j < segs; j++) {
+    const a = b0 + k * segs + j, b = b0 + (k + 1) * segs + j, c = b0 + k * segs + (j + 1) % segs, d = b0 + (k + 1) * segs + (j + 1) % segs;
+    B.tri(a, c, b); B.tri(c, d, b);
+  }
 }
