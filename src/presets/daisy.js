@@ -28,7 +28,7 @@ export default {
     }),
     part('axis', 'Цветоносы', 'da-stem', {
       attach: 'base', count: 6, turn: 137.5, stagger: 0.6, jitter: 30, angle: { v: 14, var: 0.05 },
-      length: { v: 0.85, var: 0.22, curve: [[0, 1.1], [1, 0.75]] }, internodes: 7, spacing: 0.5, thickness: 0.011, tip: 0.6,
+      length: { v: 0.85, var: 0.22, curve: [[0, 1.1], [1, 0.75]] }, internodes: 7, spacing: 0.5, thickness: 0.013, tip: 0.6,
       flare: 0.15, swell: 0.12, curvature: { v: 16, var: 0.06 }, wobble: 5, nod: 18, delay: { v: 1.2, var: 0.02 }, duration: 3.2,
       colorBase: '#7c8a5a', color: '#8aa066', colorYoung: '#aabd78', sway: 0.8,
     }, [
@@ -39,7 +39,7 @@ export default {
       }),
       part('axis', 'Боковые цветоносы', 'da-branch', {
         attach: 'nodes', from: 0.55, to: 0.85, perNode: 1, turn: 137.5, skip: 0.6, angle: { v: 30, var: 0.06 },
-        length: { v: 0.3, var: 0.3 }, internodes: 3, spacing: 0, thickness: 0.008, tip: 0.6, curvature: { v: 18, var: 0.05 },
+        length: { v: 0.3, var: 0.3 }, internodes: 3, spacing: 0, thickness: 0.0095, tip: 0.6, curvature: { v: 18, var: 0.05 },
         gravity: 0.35, nod: 14, delay: { v: 0.6, var: 0.02 }, duration: 1.6, colorBase: '#8aa066', color: '#8aa066', sway: 0.8,
       }, [
         part('flower', 'Корзинка побега', 'da-bflower', Object.assign({ attach: 'tip', count: 1, angle: 0, size: { v: 0.1, var: 0.12 }, delay: 0.2 }, head)),

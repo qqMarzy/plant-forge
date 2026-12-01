@@ -257,7 +257,7 @@ function buildAxis(ctx, o, P0, d0, n0, rMax, fxBase) {
       let g2 = gFree;
       if (ctx.wall) {
         const wz = ctx.wall.z + Math.max(0.003, ownR(arc + L) * 1.1), gap = p[2] - wz;
-        const along = norm([d[0], d[1] + 0.12 * o.climb, 0], UP);
+        const along = norm([d[0], d[1] + 0.03 * o.climb, 0], UP);   // вверх тянет светолюбие (gravity), а не стена
         if (gap < 0.04) { d = turnBy(d, along, o.climb * 0.7); held = true; g2 = Math.max(0, o.gravity); }
         else if (gap < 0.45) { d = turnBy(d, norm(add(along, [0, 0, -0.6])), o.climb * 0.35); g2 = o.gravity; }
         else d = turnBy(d, [0, 0, -1], o.climb * 0.15);
@@ -408,9 +408,14 @@ function buildAxis(ctx, o, P0, d0, n0, rMax, fxBase) {
         let d2 = dir;
         if (ctx.wall && at.p[2] - ctx.wall.z < 0.45) {
           if (kd.o.climb > 0) {
-            // лазающая ветка у стены сразу ложится в её плоскость — расходится вширь, а не уходит от опоры
-            const h = Math.hypot(dir[0], dir[1]);
-            d2 = turnBy(dir, h > 0.25 ? [dir[0] / h, dir[1] / h, 0] : norm([dir[0] >= 0 ? 1 : -1, 0.3, 0]), kd.o.climb * 1.2);
+            // лазающая ветка у стены сразу ложится в её плоскость: азимут превращается в наклон
+            // вбок от родителя (треугольная волна — веер ровный, соседи через 180° — в разные стороны)
+            const Ap = norm([A[0], A[1], 0], UP);
+            let al = kd.angle * Math.asin(Math.sin(kd.az)) * 2 / Math.PI;
+            // на лежачем родителе (ус у земли) светолюбивая ветка встаёт со стороны неба, висячая — с другой
+            if (kd.o.gravity !== 0 && Math.abs(Ap[1]) < 0.7) al = Math.abs(al) * (Ap[0] * kd.o.gravity >= 0 ? 1 : -1);
+            const c = Math.cos(al), s = Math.sin(al);
+            d2 = turnBy(dir, [Ap[0] * c - Ap[1] * s, Ap[0] * s + Ap[1] * c, 0], kd.o.climb * 3);
           } else if (kd.o.gravity < 0 && at.p[2] - ctx.wall.z < 0.25) d2 = keepOut(dir, [0, 0, 1], 0.7);   // гроздь висит перед листвой
         }
         // развилка на верхушке: ветка начинается внутри ствола, сбоку от оси, — получается плавная «рогатка»
@@ -605,11 +610,13 @@ function buildLeaf(ctx, o, nodeP, stemR, A, O, angle, fxBase) {
   let dir = norm(add(mul(A, Math.cos(phi)), mul(O, Math.sin(phi))));
   dir = norm(keepAbove(dir, start, total * 0.8, FLOOR + 0.004), dir);
   let side0 = norm(cross(A, O), perp(dir));
-  // у стены лист ложится вдоль неё лицом наружу (как у плюща и винограда), чуть отстоя на черешке
+  // у стены лист ложится вдоль неё лицом наружу (как у плюща и винограда): черешок уходит вбок
+  // от стебля в плоскости стены — соседние листья по разные стороны, — пластина чуть свисает
   if (ctx.wall && start[2] - ctx.wall.z < total * 0.8) {
-    const h = Math.hypot(dir[0], dir[1]);
-    const along = h > 0.2 ? [dir[0] / h, dir[1] / h, 0] : norm([O[0], O[1] - 0.6, 0], DOWN);
-    dir = norm(add(mul(turnBy(along, DOWN, 0.35), 0.93), [0, 0, 0.37]));
+    const Az = norm([A[0], A[1], 0], UP), sd = norm(cross([0, 0, 1], Az), [1, 0, 0]);
+    const sg = dot(O, sd) + O[2] >= 0 ? 1 : -1;
+    const along = norm(add(mul(sd, sg * Math.sin(phi)), mul(Az, Math.cos(phi))), sd);
+    dir = norm(add(mul(turnBy(along, DOWN, 0.3), 0.93), [0, 0, 0.37]));
     side0 = norm(cross([0, 0, 1], dir), side0);
   }
   side0 = norm(sub(side0, mul(dir, dot(side0, dir))), perp(dir));

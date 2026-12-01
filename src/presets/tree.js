@@ -10,7 +10,7 @@ const CLUMP = {
   cluster: 9, length: { v: 0.21, var: 0.2 }, width: 0.6, widest: 0.42, pointy: 0.6, petiole: 0.04, petioleWidth: 0.001,
   thickness: 0.03, fold: 0.15, droop: { v: 24, var: 0.12 }, curl: 0.04, wave: 0.15, twist: 25,
   teeth: 11, teethDepth: 0.2, veins: 0.45, shade: 0.75, delay: 0.1, duration: 1.4, irregular: 0.85,
-  color: '#83a33f', colorLight: '#b5cc68', colorYoung: '#a8c25a', sway: 0.9,
+  color: '#7a9a45', colorLight: '#aec46c', colorYoung: '#a3bd5e', sway: 0.9,
 };
 const clump = (id, count) => part('leaf', 'Клубок листвы', id, {
   attach: 'tip', count, turn: 137.5, jitter: 30, angle: { v: 68, var: 0.28 }, ...CLUMP,
@@ -21,14 +21,14 @@ export default {
   format: FORMAT, id: 'tree', name: 'Деревце',
   about: 'Берёзка: прямой ствол, ветви ярусами, пышные клубки листвы на концах веточек с просветами между ними. Ствол толще ровно на свои ветви',
   root: part('axis', 'Ствол', 'tr-trunk', {
-    length: { v: 2.4, var: 0.05 }, internodes: 10, spacing: 0, thickness: 0.045, tip: 0.25, pipe: 1, flare: 0.45, swell: 0.02, cap: 0.3,
+    length: { v: 2.4, var: 0.05 }, internodes: 10, spacing: 0, thickness: 0.055, tip: 0.25, pipe: 1, flare: 0.45, swell: 0.02, cap: 0.3,
     curvature: { v: 9, var: 0.05 }, gravity: 0.12, wobble: 4, nod: 4, delay: 0, duration: 10,
     ...BARK, sway: 0.06,
   }, [
     part('axis', 'Ветви', 'tr-branch', {
       attach: 'along', from: 0.32, to: 0.96, count: 9, turn: 137.5, jitter: 20,
       angle: { v: 52, var: 0.04, curve: [[0, 1.2], [1, 0.62]] }, length: { v: 0.95, var: 0.2, curve: [[0, 0.95], [0.4, 1], [1, 0.38]] },
-      internodes: 5, spacing: 0, thickness: 0.014, tip: 0.3, pipe: 1, flare: 0.5, swell: 0.02, cap: 0.3,
+      internodes: 5, spacing: 0, thickness: 0.017, tip: 0.3, pipe: 1, flare: 0.5, swell: 0.02, cap: 0.3,
       curvature: { v: 26, var: 0.08 }, gravity: 0.22, wobble: 10, nod: 10, delay: 0.3, duration: 5,
       ...BARK, bark: 0.35, sway: 0.3,
     }, [
