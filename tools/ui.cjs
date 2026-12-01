@@ -36,6 +36,11 @@ const W = +(process.argv[3] || 390), H = +(process.argv[4] || 844);
     await page.evaluate(() => document.querySelector('#panel').scrollTo(0, 300)); await shot('fx2');
   }
   if (scen === 'lib') { await page.click('#top .ibtn >> nth=0'); await shot('lib'); }
+  if (scen === 'vine') {
+    await page.evaluate(() => { localStorage.clear(); });
+    await page.click('#top .ibtn >> nth=0'); await page.waitForTimeout(300);
+    await page.click('.li >> text=Виноградная лоза'); await page.waitForTimeout(4000); await shot('vine');
+  }
   if (scen === 'add') { await page.click('.node .add >> nth=0'); await shot('add'); }
   if (scen === 'presets') {
     const names = ['Ромашка', 'Злак', 'Эхеверия', 'Кактус', 'Томат', 'Деревце'];
