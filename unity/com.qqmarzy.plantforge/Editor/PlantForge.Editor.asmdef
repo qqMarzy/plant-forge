@@ -1,8 +1,14 @@
 {
     "name": "PlantForge.Editor",
     "rootNamespace": "PlantForge.Editor",
-    "references": ["PlantForge.Runtime"],
-    "includePlatforms": ["Editor"],
+    "references": [
+        "PlantForge.Runtime",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": false,

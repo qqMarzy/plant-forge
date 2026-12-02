@@ -6,7 +6,10 @@ Shader "PlantForge/PlantImpostor"
         _Tint ("Оттенок", Color) = (1, 1, 1, 1)
         _WindScale ("Сила ветра", Range(0, 3)) = 1
         _Translucency ("Просвет", Range(0, 2)) = 1
-        _ShadowLift ("Свет в тени", Range(0, 1)) = 0.25
+        _ShadowLift ("Свет в тени", Range(0, 1)) = 0.3
+        _ShadowTint ("Цвет тени", Color) = (0.8, 0.8, 1, 1)
+        _Wrap ("Мягкость света", Range(0, 1)) = 0.25
+        _Rim ("Свечение контура", Range(0, 1)) = 0.25
         [HideInInspector] _PFSel ("Подсветка: часть", Float) = -1
         [HideInInspector] _PFSelAmt ("Подсветка: сила", Range(0, 1)) = 0
     }
@@ -23,6 +26,9 @@ Shader "PlantForge/PlantImpostor"
             half _WindScale;
             half _Translucency;
             half _ShadowLift;
+            half4 _ShadowTint;
+            half _Wrap;
+            half _Rim;
             float _PFSel;
             half _PFSelAmt;
         CBUFFER_END

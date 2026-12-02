@@ -58,7 +58,7 @@ namespace PFDev
                 Object.DestroyImmediate(g.GetComponent<Collider>());
             }
             var sun = Object.FindAnyObjectByType<Light>();
-            if (sun && sun.type == LightType.Directional) sun.transform.rotation = Quaternion.Euler(42, 155, 0);
+            if (sun && sun.type == LightType.Directional && !GameObject.Find("Свет и цвет (Plant Forge)")) sun.transform.rotation = Quaternion.Euler(42, 155, 0);
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
         }
 
@@ -369,6 +369,59 @@ namespace PFDev
             if (!s) return "not found " + id;
             Selection.activeObject = s;
             return "OpenAsset=" + AssetDatabase.OpenAsset(s);
+        }
+
+        /// <summary>Уютный уголок сада: все виды вместе, плющ на стене, камера на высоте взгляда.</summary>
+        public static string Garden(string file)
+        {
+            EnsureScene();
+            try
+            {
+                var spots = new (string id, float x, float z, float yaw, int seed)[]
+                {
+                    ("vine", -0.4f, -1.3f, 0, 7), ("tomato", 1.3f, 0.1f, 40, 7), ("daisy", -1.5f, 0.5f, 10, 3),
+                    ("wildflower", 2.5f, -0.9f, 70, 5), ("wheat", -2.7f, -0.5f, 0, 11), ("cactus", 0.35f, 1.25f, 30, 4),
+                    ("succulent", -0.7f, 1.6f, 0, 9), ("tree", 4.3f, -2.6f, 20, 7), ("daisy", -3.4f, 1.0f, 80, 8),
+                };
+                var ps = new List<GrowingPlant>();
+                foreach (var sp in spots)
+                {
+                    var asset = Find(sp.id);
+                    if (!asset) continue;
+                    var gp = Spawn(asset, new Vector3(sp.x, 0, sp.z), 1, sp.seed, sp.id == "vine");
+                    gp.transform.rotation = Quaternion.Euler(0, sp.yaw, 0);
+                    gp.MarkDirty();
+                    gp.Refresh(true);
+                    gp.LodGroup.ForceLOD(-1);
+                    ps.Add(gp);
+                }
+                var w = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                w.name = "PF Wall";
+                w.hideFlags = HideFlags.DontSave;
+                temp.Add(w);
+                Object.DestroyImmediate(w.GetComponent<Collider>());
+                w.transform.position = new Vector3(-0.4f, 1.4f, -1.3f - 0.23f);
+                w.transform.localScale = new Vector3(3.6f, 2.8f, 0.1f);
+                w.GetComponent<Renderer>().sharedMaterial = Mat("Wall", new Color(0.74f, 0.71f, 0.66f));
+                var cam = Cam();
+                cam.fieldOfView = 40;
+                cam.transform.SetPositionAndRotation(new Vector3(0.3f, 1.9f, 6.6f), Quaternion.Euler(10, 180, 0));
+                cam.nearClipPlane = 0.05f; cam.farClipPlane = 600;
+                return Save(Render(cam, 1920, 1080), file) + "\n" + Stats(ps);
+            }
+            finally { Cleanup(); }
+        }
+
+        /// <summary>Яркая уютная графика (команда пакета) + земля сада в лаборатории.</summary>
+        public static string ApplyLook()
+        {
+            EnsureScene();
+            var r = PlantForge.Editor.PlantForgeLook.Apply();
+            var g = AssetDatabase.LoadAssetAtPath<Material>("Assets/PFDev/Ground.mat");
+            if (g) { g.SetColor("_BaseColor", new Color(0.45f, 0.36f, 0.27f)); EditorUtility.SetDirty(g); }
+            EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
+            AssetDatabase.SaveAssets();
+            return r;
         }
 
         /// <summary>Открыть вид в окне-конструкторе.</summary>
