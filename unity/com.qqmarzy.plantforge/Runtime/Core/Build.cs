@@ -139,12 +139,13 @@ namespace PlantForge
             return B;
         }
 
-        sealed class Foliage { public V3 p, col, light; public int n, pi; public double len, area, fb; }
+        sealed class Foliage { public V3 p, col, light; public int n, pi; public bool strand; public double len, area, fb, xx, xy, xz, yy, yz, zz; }
         sealed class TinyGroup { public int n; public V3 sum, first, last, dir, col, col2; public double H, W, fx; public Organ o; }
 
         sealed class Ctx
         {
             public double age, pxm, err, cluster, size, cell;
+            public string leafAxis;     // облака листвы этой плети отдельно от соседних
             public MeshBuilder B;
             public bool measure, wall;
             public double wallZ;
@@ -502,7 +503,10 @@ namespace PlantForge
                         break;
                     }
                     case LeafOrgan lo:
+                        // листья длинной плети (плющ, лоза) собираются в облака отдельно от соседних плетей — плети не сливаются в пятно
+                        ctx.leafAxis = (o.climb > 0 && o.finalLen > ctx.cell) || o.finalLen > ctx.cell * 2.5 ? o.seed.ToString(CultureInfo.InvariantCulture) : null;
                         BuildLeaf(ctx, lo, hasBase ? bse : at.p, hasBase ? at.r * 0.3 : sr, A, O, kd.angle, at.fx);
+                        ctx.leafAxis = null;
                         break;
                     case FlowerOrgan fo:
                     {
@@ -617,13 +621,17 @@ namespace PlantForge
         static void AddFoliage(Ctx ctx, V3 p, double len, double area, V3 col, V3 light, double fb, int pi)
         {
             string key = CellKey(p.x, p.y, p.z, ctx.cell);
+            if (ctx.leafAxis != null) key += "|" + ctx.leafAxis;
             if (!ctx.foliage.TryGetValue(key, out var e))
             {
-                e = new Foliage { p = V3.Zero, n = 0, len = 0, area = 0, col = V3.Zero, light = V3.Zero, fb = 0, pi = pi };
+                e = new Foliage { p = V3.Zero, n = 0, len = 0, area = 0, col = V3.Zero, light = V3.Zero, fb = 0, pi = pi, strand = ctx.leafAxis != null };
                 ctx.foliage[key] = e; ctx.folKeys.Add(key);
             }
             e.p = e.p + p; e.n++; e.len += len; e.area += area; e.col = e.col + col; e.light = e.light + light; e.fb += fb;
+            e.xx += p.x * p.x; e.xy += p.x * p.y; e.xz += p.x * p.z; e.yy += p.y * p.y; e.yz += p.y * p.z; e.zz += p.z * p.z;
         }
+        // Облако повторяет то, как листья в ячейке лежат на самом деле: вытянуто вдоль главной оси их
+        // разброса (плеть плюща даёт узкую вертикальную полосу, крона — круг) и не больше ячейки.
         static void EmitFoliage(Ctx ctx)
         {
             var B = ctx.B;
@@ -631,13 +639,48 @@ namespace PlantForge
             {
                 var e = ctx.foliage[key];
                 double inv = 1.0 / e.n, len = e.len * inv;
-                double R = Math.Max(ctx.cell * 0.7, len * 0.75);
+                V3 m = e.p * inv;
+                if (!e.strand)
+                {
+                    // обычная крона: круглое облако во всю ячейку — соседние облака смыкаются в сплошную массу
+                    double R0 = Math.Max(ctx.cell * 0.7, len * 0.75);
+                    double leaves0 = M.Clamp(M.JsRound(3 + e.n * 1.5), 4, 12);
+                    double cover0 = Math.Min(1, e.area / (Math.PI * R0 * R0));
+                    double ls0 = M.Clamp(Math.Max(len / (1.02 * R0), Math.Sqrt(cover0 * Math.PI / leaves0) / 0.51), 0.2, 2.18);
+                    B.part = e.pi;
+                    Emit.Sprite(B, m, null, R0, R0, e.col * inv, Spr.FOLIAGE, leaves0 + (ls0 - 0.2) / 2,
+                        e.light * inv, 0, (Hash.Str(key) % 997) / 997.0, e.fb * inv, 0.4);
+                    continue;
+                }
+                // ковариация положений листьев
+                double cxx = e.xx * inv - m.x * m.x, cxy = e.xy * inv - m.x * m.y, cxz = e.xz * inv - m.x * m.z;
+                double cyy = e.yy * inv - m.y * m.y, cyz = e.yz * inv - m.y * m.z, czz = e.zz * inv - m.z * m.z;
+                // главная ось — степенной итерацией
+                V3 ax = new V3(0.3, 1, 0.2);
+                for (int it = 0; it < 8; it++)
+                {
+                    var nx = new V3(cxx * ax.x + cxy * ax.y + cxz * ax.z, cxy * ax.x + cyy * ax.y + cyz * ax.z, cxz * ax.x + cyz * ax.y + czz * ax.z);
+                    double l = M.Len(nx);
+                    if (l < 1e-12) break;
+                    ax = nx * (1 / l);
+                }
+                ax = M.Norm(ax, V3.Up);
+                double trace = Math.Max(0, cxx + cyy + czz);
+                double l1 = Math.Max(0, cxx * ax.x * ax.x + cyy * ax.y * ax.y + czz * ax.z * ax.z + 2 * (cxy * ax.x * ax.y + cxz * ax.x * ax.z + cyz * ax.y * ax.z));
+                double lPerp = Math.Max(0, (trace - l1) * 0.5);
+                double cap = ctx.cell * 0.75;
+                double hH = M.Clamp(1.8 * Math.Sqrt(l1) + len * 0.6, len * 0.75, Math.Max(cap, len * 0.75));
+                double hW = M.Clamp(1.8 * Math.Sqrt(lPerp) + len * 0.6, len * 0.75, Math.Max(cap, len * 0.75));
+                hH = Math.Max(hH, hW);
+                bool axial = hH > hW * 1.35;
+                if (!axial) hW = hH = Math.Max(hH, hW);
+                double R = Math.Sqrt(hW * hH);
                 double leaves = M.Clamp(M.JsRound(3 + e.n * 1.5), 4, 12);
                 // густота: настоящая площадь листьев в ячейке против площади карточки
-                double cover = Math.Min(1, e.area / (Math.PI * R * R));
+                double cover = Math.Min(1, e.area / (Math.PI * hW * hH));
                 double ls = M.Clamp(Math.Max(len / (1.02 * R), Math.Sqrt(cover * Math.PI / leaves) / 0.51), 0.2, 2.18);
                 B.part = e.pi;
-                Emit.Sprite(B, e.p * inv, null, R, R, e.col * inv, Spr.FOLIAGE, leaves + (ls - 0.2) / 2,
+                Emit.Sprite(B, m, axial ? ax : (V3?)null, hW, hH, e.col * inv, Spr.FOLIAGE + (axial ? Spr.AXIAL : 0), leaves + (ls - 0.2) / 2,
                     e.light * inv, 0, (Hash.Str(key) % 997) / 997.0, e.fb * inv, 0.4);
             }
         }

@@ -467,4 +467,15 @@ float PFEvalAlpha(PFVaryings i)
     return 1.0;
 }
 
+// глубина точки для SV_Depth (импостеры пишут глубину сами)
+float PFDeviceDepth(float4 cs)
+{
+    float z = cs.z / cs.w;
+    #if UNITY_REVERSED_Z
+        return z;
+    #else
+        return z * 0.5 + 0.5;
+    #endif
+}
+
 #endif
