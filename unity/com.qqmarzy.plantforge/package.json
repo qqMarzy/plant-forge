@@ -20,5 +20,12 @@
     "url": "https://github.com/qqMarzy/plant-forge"
   },
   "documentationUrl": "https://github.com/qqMarzy/plant-forge/tree/main/unity",
-  "changelogUrl": "https://github.com/qqMarzy/plant-forge/blob/main/unity/com.qqmarzy.plantforge/CHANGELOG.md"
+  "changelogUrl": "https://github.com/qqMarzy/plant-forge/blob/main/unity/com.qqmarzy.plantforge/CHANGELOG.md",
+  "samples": [
+    {
+      "displayName": "Игрок от первого лица",
+      "description": "Походить среди растений: ходьба, бег, прыжок, приседание, обзор мышью и геймпадом",
+      "path": "Samples~/FirstPerson"
+    }
+  ]
 }
