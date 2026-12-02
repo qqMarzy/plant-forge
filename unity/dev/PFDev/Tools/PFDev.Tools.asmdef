@@ -1,0 +1,14 @@
+{
+    "name": "PFDev.Tools",
+    "rootNamespace": "PFDev",
+    "references": ["PlantForge.Runtime", "PlantForge.Editor", "PFDev.Harness"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

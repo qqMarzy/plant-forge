@@ -1,0 +1,14 @@
+{
+    "name": "PlantForge.Editor",
+    "rootNamespace": "PlantForge.Editor",
+    "references": ["PlantForge.Runtime"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

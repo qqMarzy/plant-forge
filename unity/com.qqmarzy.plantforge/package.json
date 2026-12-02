@@ -1,0 +1,17 @@
+{
+  "name": "com.qqmarzy.plantforge",
+  "version": "0.4.0-preview.1",
+  "displayName": "Plant Forge",
+  "description": "Конструктор процедурных растений для URP: вид растения собирается из частей (стебли, листья, цветки, плоды, колючки) и вырастает из семечка прямо в игре. Четыре уровня детализации на растение, ветер, опора-стена для лиан, запекание в префаб.",
+  "unity": "6000.0",
+  "dependencies": {
+    "com.unity.render-pipelines.universal": "17.0.3"
+  },
+  "keywords": ["plants", "procedural", "vegetation", "growth", "urp", "растения"],
+  "author": {
+    "name": "qqMarzy",
+    "url": "https://github.com/qqMarzy/plant-forge"
+  },
+  "documentationUrl": "https://github.com/qqMarzy/plant-forge/tree/main/unity",
+  "changelogUrl": "https://github.com/qqMarzy/plant-forge/blob/main/unity/com.qqmarzy.plantforge/CHANGELOG.md"
+}

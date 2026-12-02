@@ -1,0 +1,52 @@
+.pf-root { flex-grow: 1; }
+.pf-grow { flex-grow: 1; }
+.pf-species-field { min-width: 220px; max-width: 320px; }
+
+.pf-left { padding: 4px; min-width: 200px; flex-grow: 1; }
+.pf-tree { flex-grow: 1; margin-top: 4px; border-width: 1px; border-color: rgba(0,0,0,0.25); background-color: rgba(0,0,0,0.08); }
+.pf-tree-row { flex-direction: row; align-items: center; padding-left: 2px; }
+.pf-dot { width: 9px; height: 9px; border-radius: 5px; margin-right: 6px; }
+.pf-tree-name { -unity-font-style: bold; }
+.pf-tree-type { color: rgba(255,255,255,0.45); margin-left: 6px; font-size: 10px; }
+.pf-add-row, .pf-ops-row { flex-direction: row; flex-wrap: wrap; margin-top: 4px; }
+.pf-add-row > Button { font-size: 11px; padding-left: 4px; padding-right: 4px; margin: 1px; }
+.pf-ops-row > Button { flex-grow: 1; margin: 1px; }
+
+.pf-center { flex-grow: 1; min-width: 300px; }
+.pf-preview { flex-grow: 1; min-height: 200px; }
+.pf-controls { padding: 3px 6px; background-color: rgba(0,0,0,0.12); }
+.pf-line { flex-direction: row; align-items: center; flex-wrap: wrap; }
+.pf-growth { flex-grow: 1; min-width: 160px; }
+.pf-growth > Label { min-width: 40px; }
+.pf-days { min-width: 110px; -unity-text-align: middle-right; color: rgba(255,255,255,0.6); }
+.pf-seed { width: 140px; }
+.pf-seed > Label { min-width: 44px; }
+.pf-lod { width: 220px; }
+.pf-lod > Label { min-width: 80px; }
+.pf-stats { padding: 2px 6px 4px 6px; font-size: 10px; color: rgba(255,255,255,0.6); white-space: normal; }
+
+.pf-params { min-width: 320px; }
+.pf-head { padding: 6px 6px 8px 6px; border-bottom-width: 1px; border-color: rgba(0,0,0,0.3); }
+.pf-head-type { -unity-font-style: bold; font-size: 13px; margin-bottom: 4px; }
+.pf-about { white-space: normal; color: rgba(255,255,255,0.55); font-size: 10px; margin-top: 2px; }
+.pf-species-about { min-height: 40px; }
+.pf-species-about TextInput { white-space: normal; }
+.pf-group { margin-top: 2px; }
+.pf-group > Toggle { -unity-font-style: bold; }
+.pf-row { padding: 1px 2px 1px 0; }
+.pf-row-line { flex-direction: row; align-items: center; min-height: 20px; }
+.pf-label { width: 116px; min-width: 116px; white-space: normal; font-size: 11px; color: rgba(255,255,255,0.72); }
+.pf-label.pf-set { color: rgb(255,255,255); -unity-font-style: bold; }
+.pf-slider { flex-grow: 1; min-width: 60px; margin-right: 2px; }
+.pf-field { width: 54px; }
+.pf-unit { width: 14px; -unity-text-align: middle-center; font-size: 10px; color: rgba(255,255,255,0.5); }
+.pf-pm { margin-left: 2px; color: rgba(255,255,255,0.5); }
+.pf-var { width: 38px; }
+.pf-curve-btn { width: 20px; height: 18px; padding: 0; margin-left: 2px; }
+.pf-curve-btn.pf-on { background-color: rgba(120,190,90,0.55); }
+.pf-color { flex-grow: 1; }
+.pf-enum { flex-grow: 1; }
+.pf-curve { margin: 2px 2px 4px 116px; background-color: rgba(0,0,0,0.22); border-radius: 3px; }
+.pf-line > Toggle { margin-left: 10px; }
+.pf-row-line > Toggle { margin-left: 0; }
+.pf-params .unity-scroll-view__content-container { padding-right: 4px; }
