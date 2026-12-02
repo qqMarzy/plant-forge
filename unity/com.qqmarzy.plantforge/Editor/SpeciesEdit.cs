@@ -58,6 +58,62 @@ namespace PlantForge.Editor
 
         public static void Reset(Part p, string key) => p.prms.Remove(key);
 
+        // ---------- размер всего растения ----------
+        /// <summary>Умножить все размеры вида (параметры в метрах) на k: растение целиком становится
+        /// больше или меньше, форма и число органов не меняются.</summary>
+        public static void Scale(Species sp, double k)
+        {
+            if (!(k > 0) || k == 1) return;
+            Schema.Walk(sp.root, (p, parent, _) =>
+            {
+                if (p.prms == null) p.prms = new JObj();
+                foreach (var d in Schema.ParamDefs(p.type, parent == null))
+                {
+                    if (d.unit != "м") continue;
+                    double v = Schema.BaseNum(p, d.key);
+                    if (v == 0 && !p.prms.Has(d.key)) continue;
+                    SetBase(p, d.key, Round4(v * k));
+                }
+            });
+        }
+        static double Round4(double v) => v == 0 ? 0 : double.Parse(v.ToString("G4", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+
+        /// <summary>Средние высота и ширина взрослого растения по нескольким зёрнам, м.</summary>
+        public static (double height, double width) MeasureAdult(Species sp, PlantEnv env, int seeds = 4)
+        {
+            double h = 0, w = 0;
+            int n = 0;
+            for (int s = 1; s <= seeds; s++)
+            {
+                var inst = Compiler.Compile(sp, s);
+                var b = Builder.MeasurePlant(inst, inst.days, env);
+                if (!b.Valid) continue;
+                h += b.max.y;
+                w += System.Math.Max(b.max.x - b.min.x, b.max.z - b.min.z);
+                n++;
+            }
+            return n == 0 ? (0, 0) : (h / n, w / n);
+        }
+
+        /// <summary>Во сколько раз увеличить вид, чтобы взрослое растение стало такой высоты (или ширины).</summary>
+        public static double FitScale(Species sp, double target, bool byWidth, PlantEnv env)
+        {
+            string src = sp.ToJsonText();
+            double k = 1;
+            for (int it = 0; it < 5; it++)
+            {
+                var t = Species.FromJson(src);
+                Scale(t, k);
+                var (h, w) = MeasureAdult(t, env);
+                double cur = byWidth ? w : h;
+                if (!(cur > 1e-5)) break;
+                double r = target / cur;
+                k *= r;
+                if (System.Math.Abs(r - 1) < 0.002) break;
+            }
+            return k;
+        }
+
         // ---------- цвет ----------
         public static Color HexToColor(string hex)
         {

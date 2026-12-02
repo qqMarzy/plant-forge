@@ -31,6 +31,12 @@
 .pf-about { white-space: normal; color: rgba(255,255,255,0.55); font-size: 10px; margin-top: 2px; }
 .pf-species-about { min-height: 40px; }
 .pf-species-about TextInput { white-space: normal; }
+.pf-size { margin-top: 6px; padding: 5px 6px; border-radius: 4px; background-color: rgba(255,255,255,0.05); }
+.pf-size-info { white-space: normal; font-size: 11px; color: rgba(255,255,255,0.8); margin-bottom: 3px; }
+.pf-size-line { flex-direction: row; align-items: center; }
+.pf-size-mode { width: 88px; min-width: 88px; margin-left: 0; }
+.pf-size-value { width: 56px; min-width: 56px; }
+.pf-size-unit { margin: 0 6px 0 2px; color: rgba(255,255,255,0.6); }
 .pf-group { margin-top: 2px; }
 .pf-group > Toggle { -unity-font-style: bold; }
 .pf-row { padding: 1px 2px 1px 0; }

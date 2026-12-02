@@ -263,6 +263,7 @@ namespace PlantForge.Editor
             lastUndoKey = key;
             lastUndoTime = now;
             mutate();
+            sizeStaleAt = now;
             state.json = work.ToJsonText();
             hasUnsavedChanges = asset == null || state.json != savedJson;
             pushPending = true;
@@ -343,6 +344,7 @@ namespace PlantForge.Editor
             var sw = Stopwatch.StartNew();
             if (preview.Tick()) { repaint = true; lastBuildMs = sw.Elapsed.TotalMilliseconds; }
             if (frameSoon && !preview.Plant.HasDirtyLods) { frameSoon = false; preview.Frame(); repaint = true; }
+            if (sizeStaleAt >= 0 && now - sizeStaleAt > 0.6) { sizeStaleAt = -1; if (sizeInfo?.panel != null) UpdateSizeInfo(); }
             if (windOn || (highlightOn && selected != work.root.id)) repaint = true;
             if (repaint) { previewBox?.MarkDirtyRepaint(); UpdateStats(); }
         }
@@ -509,7 +511,7 @@ namespace PlantForge.Editor
             lod.RegisterValueChangedCallback(e => { lodMode = LodNames.ToList().IndexOf(e.newValue) - 1; if (preview != null) preview.forcedLod = lodMode; previewBox.MarkDirtyRepaint(); });
             line2.Add(lod);
             wallToggle = new Toggle { text = "Стена", value = wallOn, tooltip = "Опора позади растения: лазающие ползут по ней" };
-            wallToggle.RegisterValueChangedCallback(e => { wallOn = e.newValue; preview?.SetWall(wallOn, 0.18f); frameSoon = true; });
+            wallToggle.RegisterValueChangedCallback(e => { wallOn = e.newValue; preview?.SetWall(wallOn, 0.18f); frameSoon = true; if (sizeInfo?.panel != null) UpdateSizeInfo(); });
             line2.Add(wallToggle);
             var windT = new Toggle { text = "Ветер", value = windOn };
             windT.RegisterValueChangedCallback(e => { windOn = e.newValue; ApplyWind(); });
@@ -762,6 +764,7 @@ namespace PlantForge.Editor
                 sabout.AddToClassList("pf-species-about");
                 sabout.RegisterValueChangedCallback(e => Change("about", "описание", () => work.about = e.newValue));
                 head.Add(sabout);
+                head.Add(SizeTool());
             }
             paramsView.Add(head);
 
@@ -786,6 +789,53 @@ namespace PlantForge.Editor
                 paramsView.Add(fold);
             }
             RefreshVisibility();
+        }
+
+        // ---------- размер всего растения ----------
+        Label sizeInfo;
+        static bool sizeByWidth;
+        double sizeStaleAt = -1;
+        VisualElement SizeTool()
+        {
+            var box = new VisualElement();
+            box.AddToClassList("pf-size");
+            sizeInfo = new Label();
+            sizeInfo.AddToClassList("pf-size-info");
+            box.Add(sizeInfo);
+            var line = new VisualElement();
+            line.AddToClassList("pf-size-line");
+            var mode = new DropdownField(new List<string> { "Высота", "Ширина" }, sizeByWidth ? 1 : 0);
+            mode.AddToClassList("pf-size-mode");
+            var val = new FloatField();
+            val.AddToClassList("pf-size-value");
+            var (h0, w0) = UpdateSizeInfo();
+            val.SetValueWithoutNotify((float)Math.Round(sizeByWidth ? w0 : h0, 2));
+            mode.RegisterValueChangedCallback(e =>
+            {
+                sizeByWidth = mode.index == 1;
+                var (h, w) = UpdateSizeInfo();
+                val.SetValueWithoutNotify((float)Math.Round(sizeByWidth ? w : h, 2));
+            });
+            var unit = new Label("м");
+            unit.AddToClassList("pf-size-unit");
+            var fit = new Button(() =>
+            {
+                if (work == null || !(val.value > 0.001f)) return;
+                double k = SpeciesEdit.FitScale(work, val.value, sizeByWidth, SizeEnv());
+                if (Math.Abs(k - 1) < 1e-4) return;
+                Change("scale", "размер растения", () => SpeciesEdit.Scale(work, k), panel: true);
+            }) { text = "Подогнать", tooltip = "Сделать всё растение целиком больше или меньше (все размеры в метрах), чтобы взрослое было такой высоты или ширины. Форма и число органов не меняются" };
+            line.Add(mode); line.Add(val); line.Add(unit); line.Add(fit);
+            box.Add(line);
+            return box;
+        }
+        PlantEnv SizeEnv() => wallOn ? PlantEnv.Wall(-0.18) : null;
+        (double, double) UpdateSizeInfo()
+        {
+            if (work == null || sizeInfo == null) return (0, 0);
+            var (h, w) = SpeciesEdit.MeasureAdult(work, SizeEnv());
+            sizeInfo.text = $"Взрослое растение: высота {h:0.00} м · ширина {w:0.00} м" + (wallOn ? " (у стены)" : "");
+            return (h, w);
         }
 
         void RefreshVisibility()

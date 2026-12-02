@@ -8,10 +8,10 @@
     "type": "axis",
     "name": "Укороченный стебель",
     "params": {
-      "length": 0.09,
+      "length": 0.04574,
       "internodes": 32,
       "spacing": 0,
-      "thickness": 0.03,
+      "thickness": 0.01525,
       "tip": 0.6,
       "cap": 0.6,
       "swell": 0,
@@ -76,7 +76,7 @@
           "tipAmount": 0.3,
           "sway": 0.08,
           "length": {
-            "v": 0.16,
+            "v": 0.08132,
             "var": 0.15,
             "curve": [
               [
@@ -110,12 +110,12 @@
             "var": 0.03
           },
           "length": {
-            "v": 0.2,
+            "v": 0.1016,
             "var": 0.2
           },
           "internodes": 4,
           "spacing": 0,
-          "thickness": 0.006,
+          "thickness": 0.003049,
           "tip": 0.8,
           "swell": 0,
           "cap": 0.5,
@@ -140,12 +140,12 @@
               "count": 1,
               "angle": 0,
               "length": {
-                "v": 0.035,
+                "v": 0.01779,
                 "var": 0.2
               },
               "internodes": 16,
               "spacing": 0,
-              "thickness": 0.016,
+              "thickness": 0.008132,
               "tip": 0.6,
               "cap": 0.6,
               "swell": 0,
@@ -211,7 +211,7 @@
                   "tipAmount": 0.3,
                   "sway": 0.08,
                   "length": {
-                    "v": 0.075,
+                    "v": 0.03812,
                     "var": 0.15,
                     "curve": [
                       [

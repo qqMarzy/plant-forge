@@ -11,3 +11,11 @@
   C# развивается дальше (облака листвы у лиан), и сверка нужна только для частей, которые не менялись.
 - `Tools/Shots.cs` — снимки в `PFDev/shots/*.png`: `invoke PFDev.Shots Suite`, `Lineup 0 1 7 имя`,
   `One tomato 1 7 0 160 10 имя`, `Grow tomato 7 имя`, `LodSheet all 1 7 имя 270`, `PlayTest`/`PlayClean`, `Open tomato`.
+  `ScaleLineup 7 имя` — все виды в одном масштабе рядом с человеком 1.8 м; `ReserializePresets` — пересохранить .meta видов.
+- `Tools/GardenScene.cs` — сцена «Сад» для прогулки (`invoke PFDev.GardenScene Build`, снимок глазами игрока — `Shot имя`).
+- `Tools/GrowTest.cs` — плавность роста в Play Mode: `invoke PFDev.GrowTest Run 40 0 * True` (все растения снова с семечка,
+  40 с замеров каждого кадра → `result.log` и `shots/grow.csv`); ролик — `Film x y z tx ty tz секунды кадров/с скорость`
+  → `shots/film/*.jpg`.
+- `Tools/PlayerTest.cs` — игрок в Play Mode без клавиатуры: `invoke PFDev.PlayerTest Run`.
+- Скрипты для пресетов (node, ядро JS = C# в режиме замера): `unity/tools/fit.mjs вход выход h|w цель [all|axis|names:Части]`
+  подгоняет вид под высоту или ширину взрослого растения, `unity/tools/meas.mjs файлы…` — размеры взрослых.
