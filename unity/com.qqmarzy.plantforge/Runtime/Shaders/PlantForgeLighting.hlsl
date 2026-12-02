@@ -9,12 +9,16 @@
 
 half3 PFLight(Light l, half3 albedo, float3 N, half3 Vd, half trans, half gloss)
 {
-    half ndl = saturate(dot(N, l.direction));
-    half tr = saturate(-dot(N, l.direction));
+    half nl = dot(N, l.direction);
+    half ndl = saturate((nl + _Wrap) / (1.0h + _Wrap));        // мягкий переход к тени — без жёсткого терминатора
+    half tr = saturate(-nl);
     half sh = l.shadowAttenuation;
     half3 lc = l.color * l.distanceAttenuation;
-    // в тени остаётся часть прямого света — стилизация: растение не проваливается в черноту
-    half3 c = albedo * lc * (ndl + trans * _Translucency * tr) * lerp(_ShadowLift, 1.0h, sh);
+    // в тени остаётся часть света с оттенком неба — растение не проваливается в серую черноту
+    half3 shade = lerp(_ShadowLift * _ShadowTint.rgb, half3(1.0h, 1.0h, 1.0h), sh);
+    // свет насквозь — теплее и желтее, как у настоящего листа на солнце
+    half3 tcol = albedo * half3(1.1h, 1.15h, 0.75h) + half3(0.015h, 0.025h, 0.0h);
+    half3 c = lc * (albedo * ndl + tcol * (trans * _Translucency * tr)) * shade;
     if (gloss > 0.0)
     {
         half3 H = normalize(l.direction + Vd);
@@ -46,6 +50,9 @@ half3 PFShade(float4 positionCS, float3 positionWS, float3 shadowWS, float3 N, h
         mainLight.color *= ao.directAmbientOcclusion;
     #endif
     c += PFLight(mainLight, albedo, N, inputData.viewDirectionWS, trans, gloss);
+    // мягкое свечение по контуру от неба: силуэт читается и на тёмном фоне
+    half rim = 1.0h - saturate(abs(dot(N, inputData.viewDirectionWS)));
+    c += albedo * inputData.bakedGI * (rim * rim * rim) * (_Rim * 2.0h);
     #if defined(_ADDITIONAL_LIGHTS)
         uint pixelLightCount = (uint)GetAdditionalLightsCount();
         #if USE_CLUSTER_LIGHT_LOOP
