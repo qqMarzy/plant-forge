@@ -362,6 +362,15 @@ namespace PFDev
             return $"saved {saved.Length} cur {cur.Length} equal {saved == cur} firstDiff {i} {renorm}\n--- saved:\n{ctx(saved)}\n--- cur:\n{ctx(cur)}";
         }
 
+        /// <summary>Открыть вид так же, как двойным щелчком в окне Project (через OnOpenAsset).</summary>
+        public static string OpenAsset(string id)
+        {
+            var s = Find(id);
+            if (!s) return "not found " + id;
+            Selection.activeObject = s;
+            return "OpenAsset=" + AssetDatabase.OpenAsset(s);
+        }
+
         /// <summary>Открыть вид в окне-конструкторе.</summary>
         public static string Open(string id)
         {

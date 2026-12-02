@@ -85,8 +85,13 @@ namespace PlantForge.Editor
             w.Focus();
         }
 
+        // Unity 6.4 сменила подпись: вместо int — EntityId
         [OnOpenAsset(0)]
+#if UNITY_6000_4_OR_NEWER
+        static bool OnOpenAsset(EntityId entityId, int line)
+#else
         static bool OnOpenAsset(int instanceId, int line)
+#endif
         {
             if (Selection.activeObject is PlantSpecies s && AssetDatabase.GetAssetPath(s).EndsWith(".plant", StringComparison.OrdinalIgnoreCase))
             {
