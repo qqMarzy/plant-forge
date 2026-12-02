@@ -25,7 +25,7 @@ namespace PlantForge.Samples
         [Tooltip("Градусов на пиксель движения мыши")] public float mouseSensitivity = 0.1f;
         [Tooltip("Градусов в секунду при полностью отклонённом правом стике")] public float gamepadLookSpeed = 150f;
         public bool invertY;
-        [Tooltip("Поле зрения, градусы")] public float fieldOfView = 70f;
+        [Tooltip("Поле зрения по вертикали, градусы (60 — привычное для игр от первого лица)")] public float fieldOfView = 60f;
         [Tooltip("На сколько градусов шире поле зрения на бегу")] public float sprintFovBoost = 6f;
         [Tooltip("Лёгкое покачивание головы при ходьбе")] public bool headBob = true;
 
@@ -43,10 +43,10 @@ namespace PlantForge.Samples
         [Tooltip("Нажатие прыжка чуть раньше приземления не теряется, с")] public float jumpBuffer = 0.12f;
 
         [Header("Рост и приседание")]
-        public float standHeight = 1.8f;
-        public float crouchHeight = 1.05f;
-        public float standEyeHeight = 1.65f;
-        public float crouchEyeHeight = 0.95f;
+        [Tooltip("Рост: от земли до макушки, м")] public float standHeight = 1.8f;
+        [Tooltip("Высота присевшего, м")] public float crouchHeight = 1.1f;
+        [Tooltip("Глаза стоя, м от земли (у человека ростом 1.8 м — около 1.68)")] public float standEyeHeight = 1.68f;
+        [Tooltip("Глаза присев, м от земли")] public float crouchEyeHeight = 1.0f;
         [Tooltip("Скорость перехода стоя ↔ присев")] public float crouchSpeedChange = 10f;
         [Tooltip("Нажать — присесть, нажать ещё раз — встать (иначе — держать)")] public bool crouchToggle;
 
@@ -67,6 +67,19 @@ namespace PlantForge.Samples
         public bool IsSprinting => sprinting;
         public bool IsGrounded => cc && cc.isGrounded;
         public Vector3 Velocity => planarVel + Vector3.up * verticalVel;
+
+        void Reset()
+        {
+            // при добавлении компонента — человек ростом 1.8 м
+            var c = GetComponent<CharacterController>();
+            if (!c) return;
+            c.radius = 0.3f;
+            c.skinWidth = 0.04f;
+            c.stepOffset = 0.35f;
+            c.slopeLimit = 45f;
+            cc = c;
+            ApplyHeight(standHeight);
+        }
 
         void Awake()
         {
@@ -151,10 +164,13 @@ namespace PlantForge.Samples
             cam.fieldOfView = fov;
         }
 
+        // Рост h — от земли до макушки. CharacterController держит капсулу на skinWidth над землёй,
+        // поэтому капсула на skinWidth короче и на столько же поднята: ноги на земле, макушка ровно на h.
         void ApplyHeight(float h)
         {
-            cc.height = h;
-            cc.center = new Vector3(0f, h * 0.5f, 0f);
+            float skin = cc.skinWidth;
+            cc.height = Mathf.Max(cc.radius * 2f + 0.01f, h - skin);
+            cc.center = new Vector3(0f, skin + cc.height * 0.5f, 0f);
         }
 
         bool CanStand()

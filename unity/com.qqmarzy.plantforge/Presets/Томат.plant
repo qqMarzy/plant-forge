@@ -8,10 +8,10 @@
     "type": "axis",
     "name": "Стебель",
     "params": {
-      "length": 1.25,
+      "length": 1.292,
       "internodes": 11,
       "spacing": 0.15,
-      "thickness": 0.02,
+      "thickness": 0.016,
       "tip": 0.45,
       "flare": 0.25,
       "swell": 0.22,
@@ -43,12 +43,12 @@
           "perNode": 2,
           "turn": 90,
           "angle": 62,
-          "length": 0.05,
+          "length": 0.03,
           "width": 0.2,
           "widest": 0.45,
           "pointy": 0.6,
           "petiole": 0.15,
-          "petioleWidth": 0.0018,
+          "petioleWidth": 0.0012,
           "droop": 20,
           "veins": 0.3,
           "delay": 0,
@@ -84,7 +84,7 @@
             ]
           },
           "length": {
-            "v": 0.55,
+            "v": 0.42,
             "var": 0.12,
             "curve": [
               [
@@ -103,7 +103,7 @@
           },
           "internodes": 4,
           "spacing": 0,
-          "thickness": 0.0085,
+          "thickness": 0.0065,
           "tip": 0.5,
           "swell": 0,
           "cap": 0.3,
@@ -139,7 +139,7 @@
                 "var": 0.08
               },
               "length": {
-                "v": 0.19,
+                "v": 0.13,
                 "var": 0.15,
                 "curve": [
                   [
@@ -156,7 +156,7 @@
               "widest": 0.38,
               "pointy": 0.6,
               "petiole": 0.12,
-              "petioleWidth": 0.0034,
+              "petioleWidth": 0.0022,
               "thickness": 0.03,
               "fold": 0.16,
               "droop": {
@@ -189,12 +189,12 @@
               "attach": "tip",
               "count": 1,
               "angle": 0,
-              "length": 0.18,
+              "length": 0.13,
               "width": 0.4,
               "widest": 0.4,
               "pointy": 0.6,
               "petiole": 0.14,
-              "petioleWidth": 0.0034,
+              "petioleWidth": 0.0022,
               "fold": 0.15,
               "droop": 30,
               "curl": 0.05,
@@ -230,10 +230,10 @@
             "v": 72,
             "var": 0.06
           },
-          "length": 0.17,
+          "length": 0.14,
           "internodes": 4,
           "spacing": 0,
-          "thickness": 0.0065,
+          "thickness": 0.005,
           "tip": 0.6,
           "swell": 0,
           "cap": 0.3,
@@ -265,7 +265,7 @@
                 "var": 0.06
               },
               "stagger": 0.5,
-              "size": 0.024,
+              "size": 0.013,
               "petals": 5,
               "layers": 1,
               "width": 0.17,
@@ -278,11 +278,11 @@
               "cup": 0.05,
               "curl": -12,
               "ruffle": 0.1,
-              "center": 0.0055,
+              "center": 0.003,
               "centerHeight": 2,
               "sepals": 5,
               "sepalSize": 0.95,
-              "stalk": 0.02,
+              "stalk": 0.014,
               "delay": 0.2,
               "bud": 1,
               "bloom": 0.9,
@@ -304,7 +304,7 @@
                 "params": {
                   "attach": "center",
                   "size": {
-                    "v": 0.034,
+                    "v": 0.03,
                     "var": 0.15
                   },
                   "elong": 0.86,
@@ -348,12 +348,12 @@
             "var": 0.06
           },
           "length": {
-            "v": 0.55,
+            "v": 0.45,
             "var": 0.15
           },
           "internodes": 5,
           "spacing": 0.1,
-          "thickness": 0.012,
+          "thickness": 0.011,
           "tip": 0.5,
           "swell": 0.18,
           "cap": 0.3,
@@ -385,7 +385,7 @@
                 "var": 0.06
               },
               "length": {
-                "v": 0.32,
+                "v": 0.27,
                 "var": 0.12,
                 "curve": [
                   [
@@ -400,7 +400,7 @@
               },
               "internodes": 4,
               "spacing": 0,
-              "thickness": 0.0085,
+              "thickness": 0.0065,
               "tip": 0.5,
               "swell": 0,
               "cap": 0.3,
@@ -436,7 +436,7 @@
                     "var": 0.08
                   },
                   "length": {
-                    "v": 0.19,
+                    "v": 0.13,
                     "var": 0.15,
                     "curve": [
                       [
@@ -453,7 +453,7 @@
                   "widest": 0.38,
                   "pointy": 0.6,
                   "petiole": 0.12,
-                  "petioleWidth": 0.0034,
+                  "petioleWidth": 0.0022,
                   "thickness": 0.03,
                   "fold": 0.16,
                   "droop": {
@@ -486,12 +486,12 @@
                   "attach": "tip",
                   "count": 1,
                   "angle": 0,
-                  "length": 0.18,
+                  "length": 0.13,
                   "width": 0.4,
                   "widest": 0.4,
                   "pointy": 0.6,
                   "petiole": 0.14,
-                  "petioleWidth": 0.0034,
+                  "petioleWidth": 0.0022,
                   "fold": 0.15,
                   "droop": 30,
                   "curl": 0.05,
@@ -527,10 +527,10 @@
                 "v": 72,
                 "var": 0.06
               },
-              "length": 0.17,
+              "length": 0.14,
               "internodes": 4,
               "spacing": 0,
-              "thickness": 0.0065,
+              "thickness": 0.005,
               "tip": 0.6,
               "swell": 0,
               "cap": 0.3,
@@ -562,7 +562,7 @@
                     "var": 0.06
                   },
                   "stagger": 0.5,
-                  "size": 0.024,
+                  "size": 0.013,
                   "petals": 5,
                   "layers": 1,
                   "width": 0.17,
@@ -575,11 +575,11 @@
                   "cup": 0.05,
                   "curl": -12,
                   "ruffle": 0.1,
-                  "center": 0.0055,
+                  "center": 0.003,
                   "centerHeight": 2,
                   "sepals": 5,
                   "sepalSize": 0.95,
-                  "stalk": 0.02,
+                  "stalk": 0.014,
                   "delay": 0.2,
                   "bud": 1,
                   "bloom": 0.9,
@@ -601,7 +601,7 @@
                     "params": {
                       "attach": "center",
                       "size": {
-                        "v": 0.034,
+                        "v": 0.03,
                         "var": 0.15
                       },
                       "elong": 0.86,

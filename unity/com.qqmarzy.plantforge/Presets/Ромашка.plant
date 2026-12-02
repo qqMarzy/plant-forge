@@ -8,9 +8,9 @@
     "type": "axis",
     "name": "Корневая шейка",
     "params": {
-      "length": 0.03,
+      "length": 0.01495,
       "internodes": 1,
-      "thickness": 0.018,
+      "thickness": 0.007,
       "tip": 0.8,
       "cap": 0.6,
       "delay": 0,
@@ -66,7 +66,7 @@
             ]
           },
           "length": {
-            "v": 0.34,
+            "v": 0.14,
             "var": 0.2,
             "curve": [
               [
@@ -84,7 +84,7 @@
             ]
           },
           "petiole": 0.4,
-          "petioleWidth": 0.0045,
+          "petioleWidth": 0.002,
           "droop": {
             "v": 30,
             "var": 0.1
@@ -109,7 +109,7 @@
             "var": 0.05
           },
           "length": {
-            "v": 0.85,
+            "v": 0.4235,
             "var": 0.22,
             "curve": [
               [
@@ -124,7 +124,7 @@
           },
           "internodes": 7,
           "spacing": 0.5,
-          "thickness": 0.013,
+          "thickness": 0.0042,
           "tip": 0.6,
           "flare": 0.15,
           "swell": 0.12,
@@ -179,7 +179,7 @@
               },
               "jitter": 16,
               "length": {
-                "v": 0.13,
+                "v": 0.06,
                 "var": 0.2,
                 "curve": [
                   [
@@ -218,12 +218,12 @@
                 "var": 0.06
               },
               "length": {
-                "v": 0.3,
+                "v": 0.1495,
                 "var": 0.3
               },
               "internodes": 3,
               "spacing": 0,
-              "thickness": 0.0095,
+              "thickness": 0.0032,
               "tip": 0.6,
               "curvature": {
                 "v": 18,
@@ -250,7 +250,7 @@
                   "count": 1,
                   "angle": 0,
                   "size": {
-                    "v": 0.1,
+                    "v": 0.026,
                     "var": 0.12
                   },
                   "delay": 0.2,
@@ -267,7 +267,7 @@
                   "curl": 20,
                   "ruffle": 0.1,
                   "notch": 0.35,
-                  "center": 0.044,
+                  "center": 0.01,
                   "centerHeight": 0.42,
                   "sepals": 12,
                   "sepalSize": 0.32,
@@ -293,7 +293,7 @@
               "count": 1,
               "angle": 0,
               "size": {
-                "v": 0.13,
+                "v": 0.033,
                 "var": 0.1
               },
               "delay": 0.2,
@@ -310,7 +310,7 @@
               "curl": 20,
               "ruffle": 0.1,
               "notch": 0.35,
-              "center": 0.044,
+              "center": 0.012,
               "centerHeight": 0.42,
               "sepals": 12,
               "sepalSize": 0.32,

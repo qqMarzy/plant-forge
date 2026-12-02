@@ -199,6 +199,63 @@ namespace PFDev
         static string Stats(List<GrowingPlant> ps) =>
             string.Join("; ", ps.Select(p => $"{p.species.Species.id}@{p.growth:F2}: organs {p.Organs}, tris {p.Triangles(0)}/{p.Triangles(1)}/{p.Triangles(2)}/{p.Triangles(3)}, size {p.Size:F2}"));
 
+        /// <summary>Все виды взрослыми в одном масштабе рядом с человеком ростом 1.8 м (плющ — на стене).</summary>
+        public static string ScaleLineup(int seed, string file)
+        {
+            EnsureScene();
+            try
+            {
+                var ps = new List<GrowingPlant>();
+                float x = 0;
+                void Place(GrowingPlant gp, float extraGap = 0)
+                {
+                    var b = BoundsOf(new[] { gp });
+                    float half = Mathf.Max(0.05f, b.extents.x);
+                    x += half;
+                    gp.transform.position = new Vector3(-x - (b.center.x - gp.transform.position.x), 0, 0);
+                    x += half + 0.25f + extraGap;
+                }
+                // человек
+                var man = new GameObject("PF Man") { hideFlags = HideFlags.DontSave };
+                temp.Add(man);
+                var mat = Mat("Man", new Color(0.42f, 0.5f, 0.62f));
+                var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                body.transform.SetParent(man.transform, false);
+                body.transform.localPosition = new Vector3(0, 0.78f, 0);
+                body.transform.localScale = new Vector3(0.4f, 0.78f, 0.28f);
+                var head = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                head.transform.SetParent(man.transform, false);
+                head.transform.localPosition = new Vector3(0, 1.68f, 0);
+                head.transform.localScale = Vector3.one * 0.24f;
+                foreach (var r in man.GetComponentsInChildren<Renderer>()) { r.sharedMaterial = mat; Object.DestroyImmediate(r.GetComponent<Collider>()); }
+                x += 0.25f;
+                man.transform.position = new Vector3(-x, 0, 0);
+                x += 0.5f;
+                foreach (var id in All)
+                {
+                    var sp = Find(id);
+                    if (!sp) continue;
+                    bool wall = id == "vine";
+                    var gp = Spawn(sp, Vector3.zero, 1, seed, wall);
+                    float x0 = x;
+                    Place(gp, wall ? 0.2f : 0);
+                    if (wall) Wall(-(x - 0.1f), -(x0 - 0.3f), 2.6f);
+                    ps.Add(gp);
+                }
+                var bm = new Bounds(man.transform.position + Vector3.up * 0.9f, new Vector3(0.4f, 1.8f, 0.3f));
+                return Shoot(ps, 180 - 10, 6, 2800, 900, file, 0, bm) + "\n" + string.Join("; ", ps.Select(p => { var b = BoundsOf(new[] { p }); return $"{p.species.Species.id}: h {b.max.y:F2} w {b.size.x:F2}"; }));
+            }
+            finally { Cleanup(); }
+        }
+
+        /// <summary>Пересохранить .meta у файлов видов пакета (старый формат без serializedVersion даёт предупреждение).</summary>
+        public static string ReserializePresets()
+        {
+            var paths = AssetDatabase.FindAssets("t:PlantSpecies", new[] { "Packages/com.qqmarzy.plantforge" }).Select(AssetDatabase.GUIDToAssetPath).ToList();
+            AssetDatabase.ForceReserializeAssets(paths, ForceReserializeAssetsOptions.ReserializeMetadata);
+            return "reserialized " + string.Join(", ", paths.Select(Path.GetFileName));
+        }
+
         /// <summary>Все виды в ряд.</summary>
         public static string Lineup(int lod, double frac, int seed, string file)
         {
@@ -313,7 +370,7 @@ namespace PFDev
                 gp.species = sp;
                 gp.seed = 7;
                 gp.growth = 0;
-                gp.growInPlayMode = true;
+                gp.growOnPlay = true;
                 gp.daysPerSecond = 1.6f;
                 gp.findWall = false;
                 gp.support = id == "vine" ? GrowingPlant.SupportMode.Wall : GrowingPlant.SupportMode.None;

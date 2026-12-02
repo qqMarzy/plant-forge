@@ -40,16 +40,58 @@ namespace PlantForge.Editor
     [CustomEditor(typeof(GrowingPlant)), CanEditMultipleObjects]
     sealed class GrowingPlantEditor : UnityEditor.Editor
     {
+        void Prop(string name, string label)
+        {
+            var p = serializedObject.FindProperty(name);
+            if (p != null) EditorGUILayout.PropertyField(p, new GUIContent(label, p.tooltip));
+        }
+
+        static void Header(string text)
+        {
+            EditorGUILayout.Space(6);
+            EditorGUILayout.LabelField(text, EditorStyles.boldLabel);
+        }
+
         public override void OnInspectorGUI()
         {
-            DrawDefaultInspector();
             var gp = (GrowingPlant)target;
+            serializedObject.Update();
+            Prop("species", "Вид");
+            Prop("seed", "Зерно");
+            Prop("growth", "Рост");
+
+            Header("Рост в игре");
+            var grow = serializedObject.FindProperty("growOnPlay");
+            EditorGUILayout.PropertyField(grow, new GUIContent("Расти при запуске", grow.tooltip));
+            using (new EditorGUI.DisabledScope(!grow.boolValue && !grow.hasMultipleDifferentValues))
+            {
+                Prop("startGrowth", "Начать с");
+                Prop("daysPerSecond", "Дней роста за секунду");
+                if (!serializedObject.isEditingMultipleObjects && gp.growOnPlay && gp.Instance != null && gp.daysPerSecond > 0)
+                    EditorGUILayout.LabelField(" ", $"вырастет за {(1 - gp.startGrowth) * gp.Days / gp.daysPerSecond:0} с", EditorStyles.miniLabel);
+            }
+
+            Header("Опора");
+            Prop("support", "Опора");
+            Prop("wallDistance", "До стены, м");
+            Prop("findWall", "Искать стену");
+            Prop("wallMask", "Слои стены");
+
+            Header("Вид в сцене");
+            Prop("detail", "Детализация");
+            Prop("material", "Материал");
+            Prop("impostorMaterial", "Материал плодов");
+            Prop("shadows", "Тени");
+            Prop("rebuildStep", "Шаг пересборки");
+            serializedObject.ApplyModifiedProperties();
+
             EditorGUILayout.Space(6);
             if (gp.Instance != null)
             {
                 EditorGUILayout.LabelField("Возраст", $"{gp.AgeDays:0.#} из {gp.Days:0.#} дн · органов {gp.Organs}");
                 EditorGUILayout.LabelField("Треугольники", $"{gp.Triangles(0):N0} / {gp.Triangles(1):N0} / {gp.Triangles(2):N0} / {gp.Triangles(3):N0}");
                 EditorGUILayout.LabelField("Размер", $"{gp.Size:0.00} м");
+                if (Application.isPlaying && gp.growOnPlay && gp.growth < 1f) Repaint();
             }
             using (new EditorGUILayout.HorizontalScope())
             {

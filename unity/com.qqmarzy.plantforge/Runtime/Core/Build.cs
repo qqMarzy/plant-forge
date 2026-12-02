@@ -45,6 +45,7 @@ namespace PlantForge
             PX_flowerCard = 14, PX_fruitSprite = 8, PX_needle = 50, PX_star = 10, PX_ribs = 7;
 
         static readonly V3 SEED_COL = M.SrgbToLinear(M.HexToRgb("#a8875f"));
+        const double SEED_R = 0.015, SEED_Y = 0.004;    // семечко: радиус и подъём центра, м
         static readonly V3 WITHERED = M.SrgbToLinear(M.HexToRgb("#8a7458"));
         const double FLOOR = 0;
 
@@ -163,19 +164,20 @@ namespace PlantForge
                 wall = env != null && env.wall, wallZ = env != null ? env.wallZ : 0, cell = PX_cell / pxm,
             };
             // семечко: лежит, пока не поднимется росток, потом уходит в землю
+            // (в метрах: семечко ~3 см — крупнее настоящего, чтобы было видно, но не с яблоко)
             double seedS = 1 - M.Smooth((age - inst.root.birth - 0.15) / 0.5);
             if (seedS > 0.01)
             {
                 B.part = 0;
-                if (ctx.measure) B.Grow(new V3(0, 0.012 * seedS, 0), 0.055 * seedS);
-                else if (0.055 * seedS * ctx.pxm > PX_min)
+                if (ctx.measure) B.Grow(new V3(0, SEED_Y * seedS, 0), SEED_R * seedS);
+                else if (SEED_R * seedS * ctx.pxm > PX_min)
                 {
-                    int segs = RingSegs(0.055 * seedS * ctx.pxm, ctx.err, 5, 14), rows = (int)M.Clamp(RoundI(segs / 2.0), 3, 6);
+                    int segs = RingSegs(SEED_R * seedS * ctx.pxm, ctx.err, 5, 14), rows = (int)M.Clamp(RoundI(segs / 2.0), 3, 6);
                     var prof = new double[rows + 1][];
                     for (int k = 0; k <= rows; k++)
                     {
                         double a = -Math.PI / 2 + (double)k / rows * Math.PI;
-                        prof[k] = new[] { 0.055 * Math.Cos(a) * seedS, 0.035 * Math.Sin(a) * seedS + 0.012 * seedS };
+                        prof[k] = new[] { SEED_R * Math.Cos(a) * seedS, SEED_R * 0.64 * Math.Sin(a) * seedS + SEED_Y * seedS };
                     }
                     B.Mat(Kind.SOLID, 0.5, new double[] { 0, 0, 0.25, 0 });
                     Emit.Lathe(B, V3.Zero, V3.Up, V3.X, V3.Z, prof, segs, _ => SEED_COL, 0);

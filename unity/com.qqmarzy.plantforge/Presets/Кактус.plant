@@ -17,10 +17,10 @@
       "color": "#7f9c6d",
       "colorYoung": "#a5bb7f",
       "sway": 0,
-      "length": 0.55,
+      "length": 0.3753,
       "internodes": 6,
       "spacing": 0,
-      "thickness": 0.17,
+      "thickness": 0.116,
       "tip": 0.9,
       "profile": [
         [
@@ -61,10 +61,10 @@
           "stagger": 0,
           "perCluster": 6,
           "length": {
-            "v": 0.032,
+            "v": 0.02184,
             "var": 0.25
           },
-          "thickness": 0.0012,
+          "thickness": 0.0008189,
           "spread": 42,
           "areole": 0.55,
           "delay": 0.3,
@@ -89,7 +89,7 @@
           "jitter": 25,
           "stagger": 0.9,
           "size": {
-            "v": 0.085,
+            "v": 0.058,
             "var": 0.1
           },
           "delay": 2,
@@ -105,7 +105,7 @@
           "cup": 0.35,
           "curl": 16,
           "ruffle": 0.1,
-          "center": 0.018,
+          "center": 0.01228,
           "centerHeight": 1.1,
           "tube": 0.42,
           "sepals": 9,
@@ -147,13 +147,13 @@
             "var": 0.04
           },
           "length": {
-            "v": 0.22,
+            "v": 0.1501,
             "var": 0.3
           },
           "internodes": 4,
           "spacing": 0,
           "thickness": {
-            "v": 0.075,
+            "v": 0.05118,
             "var": 0.2
           },
           "tip": 0.85,
@@ -197,10 +197,10 @@
               "stagger": 0,
               "perCluster": 6,
               "length": {
-                "v": 0.032,
+                "v": 0.02184,
                 "var": 0.25
               },
-              "thickness": 0.0012,
+              "thickness": 0.0008189,
               "spread": 42,
               "areole": 0.55,
               "delay": 0.3,
@@ -223,7 +223,7 @@
                 "var": 0.05
               },
               "size": {
-                "v": 0.07,
+                "v": 0.04777,
                 "var": 0.1
               },
               "delay": 3,
@@ -239,7 +239,7 @@
               "cup": 0.35,
               "curl": 16,
               "ruffle": 0.1,
-              "center": 0.018,
+              "center": 0.01228,
               "centerHeight": 1.1,
               "tube": 0.42,
               "sepals": 9,
