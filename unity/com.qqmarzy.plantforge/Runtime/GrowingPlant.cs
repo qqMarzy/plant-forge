@@ -247,7 +247,9 @@ namespace PlantForge
             {
                 int lod = (cur + n) % 4;
                 if (!(dirty[lod] || double.IsNaN(builtAge[lod]) || Math.Abs(age - builtAge[lod]) >= step)) continue;
-                if (!all && Application.isPlaying && !PlantForgeBudget.CanBuild()) break;
+                // видимый уровень, которого ещё нет вовсе, собираем сразу: растение не должно пропадать на старте
+                bool mustHave = n == 0 && double.IsNaN(builtAge[lod]);
+                if (!all && Application.isPlaying && !mustHave && !PlantForgeBudget.CanBuild()) break;
                 BuildLod(lod, age, env);
                 if (!all && !Application.isPlaying) break;            // в редакторе — по уровню за вызов, остальное догонит следующий
             }
