@@ -12,6 +12,7 @@ Shader "PlantForge/Plant"
         _Rim ("Свечение контура", Range(0, 1)) = 0.25
         [HideInInspector] _PFSel ("Подсветка: часть", Float) = -1
         [HideInInspector] _PFSelAmt ("Подсветка: сила", Range(0, 1)) = 0
+        [HideInInspector] _PFMorph ("Плавный рост: доля перехода", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -31,6 +32,7 @@ Shader "PlantForge/Plant"
             half _Rim;
             float _PFSel;
             half _PFSelAmt;
+            float _PFMorph;
         CBUFFER_END
         float4 _PFWind;   // глобально: xy — направление ветра (x, z мира), z — сила, w — порывистость
         #include "Packages/com.qqmarzy.plantforge/Runtime/Shaders/PlantForgeCommon.hlsl"
@@ -46,6 +48,7 @@ Shader "PlantForge/Plant"
         }
         PFVaryings PFVertCamera(PFAttributes v)
         {
+            PFApplyMorph(v);
             float3 N, R, U, V, C; bool facing;
             float3 P = PFVertexWorld(v, _WorldSpaceCameraPos, -GetViewForwardDir(), !IsPerspectiveProjection(), N, R, U, V, C, facing);
             PFVaryings o = PFFill(v, P, N, R, U, V);
@@ -126,6 +129,7 @@ Shader "PlantForge/Plant"
             // в тенях карточки и ленты разворачиваются к свету
             PFVaryings vertShadow(PFAttributes v)
             {
+                PFApplyMorph(v);
                 float3 N, R, U, V, C; bool facing;
                 #if _CASTING_PUNCTUAL_LIGHT_SHADOW
                     float3 P = PFVertexWorld(v, _LightPosition, float3(0, 1, 0), false, N, R, U, V, C, facing);

@@ -43,7 +43,7 @@ namespace PlantForge.Editor
         public static string Apply()
         {
             var log = new List<string>();
-            Pipeline(log, 0.55f, 0.35f, 0.2f);
+            Pipeline(log, 0.55f, 0.3f, 0.2f);
             var profile = Profile(log);
             Scene(profile, log);
             AssetDatabase.SaveAssets();
@@ -94,6 +94,12 @@ namespace PlantForge.Editor
                     Set(fs, "m_Settings.Intensity", ssaoIntensity);
                     Set(fs, "m_Settings.Radius", ssaoRadius);
                     Set(fs, "m_Settings.DirectLightingStrength", ssaoDirect);
+                    // гладкое затенение без зерна: 12 выборок, синий шум, полразрешения, размытие с сохранением краёв, вдали гаснет
+                    Set(fs, "m_Settings.Samples", 0);          // High — 12 выборок
+                    Set(fs, "m_Settings.AOMethod", 0);         // Blue Noise
+                    Set(fs, "m_Settings.BlurQuality", 0);      // High — bilateral
+                    Set(fs, "m_Settings.Downsample", true);     // в половинном разрешении — мягче, без зерна
+                    Set(fs, "m_Settings.Falloff", 50f);
                     Set(fs, "m_Settings.Source", 1);               // глубина + нормали: у растений есть проход DepthNormals
                     fs.ApplyModifiedProperties();
                     f.SetActive(true);
@@ -298,7 +304,7 @@ namespace PlantForge.Editor
             public static float Saturation = 8f;
             public static float Vignette = 0.3f;
             public static float Bloom = 0.1f;
-            public static float SsaoIntensity = 0.9f, SsaoRadius = 0.5f, SsaoDirect = 0.3f;
+            public static float SsaoIntensity = 0.8f, SsaoRadius = 0.3f, SsaoDirect = 0.15f;
         }
 
         static VolumeProfile DemoProfile(List<string> log)

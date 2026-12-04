@@ -27,6 +27,20 @@ namespace PlantForge
         public static PlantEnv Wall(double z) => new PlantEnv { wall = true, wallZ = z };
     }
 
+    /// <summary>Решения сборки: сколько граней, рядов и колец, есть ли орган, чем его рисовать. Записанные на возрасте
+    /// «на вырост» и повторённые на текущем, они дают две формы одной сетки — шейдер плавно переводит одну в другую.</summary>
+    public sealed class BuildPlan
+    {
+        internal readonly List<int> d = new List<int>(2048);
+        internal int i;
+        internal bool replay, failed;
+        public void Record() { d.Clear(); i = 0; replay = false; failed = false; }
+        public void Replay() { i = 0; replay = true; failed = false; }
+        /// <summary>Повтор прошёл до конца и ровно по записи.</summary>
+        public bool Complete => !failed && (!replay || i == d.Count);
+        public int Count => d.Count;
+    }
+
     public struct Bounds3 { public V3 min, max; public bool Valid => !double.IsInfinity(min.x) && !double.IsNaN(min.x); }
 
     public static class Builder
@@ -128,17 +142,48 @@ namespace PlantForge
         }
 
         /// <summary>Собрать меш растения в возрасте ageDays на уровне lod. size ≤ 0 — измерить самому.</summary>
-        public static MeshBuilder BuildMesh(PlantInstance inst, double ageDays, int lod, double size = 0, double detail = 1, PlantEnv env = null, MeshBuilder builder = null)
+        public static MeshBuilder BuildMesh(PlantInstance inst, double ageDays, int lod, double size = 0, double detail = 1, PlantEnv env = null, MeshBuilder builder = null, BuildPlan plan = null)
         {
             var B = builder ?? new MeshBuilder();
             B.Clear();
             lod = Math.Max(0, Math.Min(LODS.Length - 1, lod));
             if (!(size > 0)) size = PlantSize(MeasurePlant(inst, ageDays, env));
             double pxm = PxPerMeter(lod, size, detail > 0 ? detail : 1);
-            Run(inst, ageDays, B, pxm, LODS[lod].err, LODS[lod].cluster, false, size, env);
+            Run(inst, ageDays, B, pxm, LODS[lod].err, LODS[lod].cluster, false, size, env, plan);
             B.lod = lod; B.pxm = pxm; B.size = size;
             return B;
         }
+
+        /// <summary>Две формы одной сетки для плавного роста: bB — в возрасте ageB («на вырост»), bA — в возрасте ageA
+        /// (сейчас) с теми же решениями. Органы, которых в ageA ещё нет, в bA сжаты в точку появления.
+        /// false — сетки не совпали (тогда bB всё равно годен как обычный меш).</summary>
+        public static bool BuildMorph(PlantInstance inst, double ageA, double ageB, int lod, double size, double detail, PlantEnv env, MeshBuilder bA, MeshBuilder bB, BuildPlan plan)
+        {
+            plan.Record();
+            BuildMesh(inst, ageB, lod, size, detail, env, bB, plan);
+            plan.Replay();
+            BuildMesh(inst, ageA, lod, bB.size, detail, env, bA, plan);
+            if (!plan.Complete || bA.vc != bB.vc || bA.indices.Count != bB.indices.Count || bA.indicesImp.Count != bB.indicesImp.Count) return false;
+            for (int i = 0; i < bA.indices.Count; i++) if (bA.indices[i] != bB.indices[i]) return false;
+            for (int i = 0; i < bA.indicesImp.Count; i++) if (bA.indicesImp[i] != bB.indicesImp[i]) return false;
+            var va = bA.verts; var vb = bB.verts;
+            for (int i = 0; i < bA.vc; i++)
+            {
+                ref var a = ref va[i]; ref var b = ref vb[i];
+                if (a.kind != b.kind || a.part != b.part) return false;
+                // ещё не появившийся орган: точка вместо формы — без NaN (нормаль и размер — от формы «на вырост»)
+                if (!(Fin(a.px) && Fin(a.py) && Fin(a.pz))) { a.px = b.px; a.py = b.py; a.pz = b.pz; }
+                if (!(Fin(a.nx) && Fin(a.ny) && Fin(a.nz)) || a.nx * a.nx + a.ny * a.ny + a.nz * a.nz < 1e-12f) { a.nx = b.nx; a.ny = b.ny; a.nz = b.nz; }
+                if (!Fin(a.u)) a.u = b.u;
+                if (!Fin(a.fb)) a.fb = b.fb;
+                if (!Fin(a.ff)) a.ff = b.ff;
+                if (!Fin(a.s0)) a.s0 = 0;
+                if (!Fin(a.s1)) a.s1 = 0;
+                if (!Fin(a.s2)) a.s2 = 0;
+            }
+            return true;
+        }
+        static bool Fin(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
 
         sealed class Foliage { public V3 p, col, light; public int n, pi; public bool strand; public double len, area, fb, xx, xy, xz, yy, yz, zz; }
         sealed class TinyGroup { public int n; public V3 sum, first, last, dir, col, col2; public double H, W, fx; public Organ o; }
@@ -154,25 +199,46 @@ namespace PlantForge
             public readonly Dictionary<string, Foliage> foliage = new Dictionary<string, Foliage>();
             public readonly Dictionary<Organ, double> mass = new Dictionary<Organ, double>();
             public readonly Dictionary<Organ, double> r0 = new Dictionary<Organ, double>();
+            public BuildPlan plan;      // запись / повтор решений (плавный рост); null — обычная сборка
         }
 
-        static void Run(PlantInstance inst, double age, MeshBuilder B, double pxm, double err, double cluster, bool measure, double size, PlantEnv env)
+        // ---------- решения сборки: запись на возрасте «на вырост», повтор на текущем ----------
+        static int D(Ctx c, int v)
+        {
+            var p = c.plan;
+            if (p == null) return v;
+            if (!p.replay) { p.d.Add(v); return v; }
+            if (p.i >= p.d.Count) { p.failed = true; return v; }
+            return p.d[p.i++];
+        }
+        static bool D(Ctx c, bool v) => D(c, v ? 1 : 0) != 0;
+        static List<int> DKeep(Ctx c, List<int> keep)
+        {
+            if (c.plan == null) return keep;
+            int n = D(c, keep.Count);
+            if (!c.plan.replay) { foreach (int k in keep) D(c, k); return keep; }
+            var r = new List<int>(n);
+            for (int i = 0; i < n; i++) r.Add(D(c, 0));
+            return r;
+        }
+
+        static void Run(PlantInstance inst, double age, MeshBuilder B, double pxm, double err, double cluster, bool measure, double size, PlantEnv env, BuildPlan plan = null)
         {
             var ctx = new Ctx
             {
                 age = age, B = B, pxm = pxm, err = err, cluster = cluster > 0 ? cluster : 1, measure = measure, size = size > 0 ? size : 1,
-                wall = env != null && env.wall, wallZ = env != null ? env.wallZ : 0, cell = PX_cell / pxm,
+                wall = env != null && env.wall, wallZ = env != null ? env.wallZ : 0, cell = PX_cell / pxm, plan = measure ? null : plan,
             };
             // семечко: лежит, пока не поднимется росток, потом уходит в землю
             // (в метрах: семечко ~3 см — крупнее настоящего, чтобы было видно, но не с яблоко)
             double seedS = 1 - M.Smooth((age - inst.root.birth - 0.15) / 0.5);
-            if (seedS > 0.01)
+            if (D(ctx, seedS > 0.01))
             {
                 B.part = 0;
                 if (ctx.measure) B.Grow(new V3(0, SEED_Y * seedS, 0), SEED_R * seedS);
-                else if (SEED_R * seedS * ctx.pxm > PX_min)
+                else if (D(ctx, SEED_R * seedS * ctx.pxm > PX_min))
                 {
-                    int segs = RingSegs(SEED_R * seedS * ctx.pxm, ctx.err, 5, 14), rows = (int)M.Clamp(RoundI(segs / 2.0), 3, 6);
+                    int segs = D(ctx, RingSegs(SEED_R * seedS * ctx.pxm, ctx.err, 5, 14)), rows = D(ctx, (int)M.Clamp(RoundI(segs / 2.0), 3, 6));
                     var prof = new double[rows + 1][];
                     for (int k = 0; k <= rows; k++)
                     {
@@ -234,7 +300,7 @@ namespace PlantForge
         {
             double age = ctx.age, pxm = ctx.pxm, err = ctx.err;
             var B = ctx.B;
-            if (age <= o.birth) return;
+            if (!D(ctx, age > o.birth)) return;
             int n = o.n; var segs = o.segs;
             var ls = new double[n]; var gs = new double[n];
             int m = 0; double cur = 0;
@@ -244,6 +310,7 @@ namespace PlantForge
                 gs[i] = g; ls[i] = segs[i].len * g; cur += ls[i];
                 if (age > segs[i].birth) m = i + 1;
             }
+            m = D(ctx, m);
             if (m == 0) return;
             B.part = o.pi;
 
@@ -361,6 +428,7 @@ namespace PlantForge
                     double dev = Math.Abs(RadiusAt((a0 + a1) / 2) - (RadiusAt(a0) + RadiusAt(a1)) / 2) * pxm;
                     if (dev > err) si = Math.Max(si, (int)M.Clamp(Math.Ceiling(Math.Sqrt(dev / err)), 1, 10));
                 }
+                si = D(ctx, si);
                 S[i] = si; nodeIdx.Add(nodeIdx[i] + si);
             }
             var cs = new List<V3>(); var ts = new List<V3>(); var arcs = new List<double>(); var nodeOf = new List<int>(); var nodeDist = new List<double>();
@@ -406,8 +474,9 @@ namespace PlantForge
             }
             double rLast = rads[rads.Count - 1];
             double capH = rLast * (0.35 + 0.75 * o.cap);
+            capH = D(ctx, capH > 0) ? Math.Max(capH, 1e-7) : 0;
             double ribDepthPx = o.ribs > 0 ? maxR * o.ribDepth * pxm : 0;
-            bool realRibs = !ctx.measure && ribDepthPx >= PX_ribs;
+            bool realRibs = !ctx.measure && D(ctx, ribDepthPx >= PX_ribs);
 
             if (ctx.measure)
             {
@@ -416,21 +485,22 @@ namespace PlantForge
             else
             {
                 double rPx = maxR * pxm;
-                var keep = SimplifyCurve(cs, ts, rads, cols, arcs, pxm, err);
+                var keep = DKeep(ctx, SimplifyCurve(cs, ts, rads, cols, arcs, pxm, err));
                 var T = new TubeData
                 {
                     cs = Pick(cs, keep), ts = Pick(ts, keep), ns = Pick(ns, keep), bs = Pick(bs, keep), rads = Pick(rads, keep),
                     cols = Pick(cols, keep), fx = Pick(fx, keep), arcs = Pick(arcs, keep),
                 };
-                if (rPx < PX_tube)
+                if (D(ctx, rPx < PX_tube))
                 {
-                    if (arc * pxm >= 1.5 && rPx >= 0.3) Emit.Ribbon(B, T.cs, T.ts, T.rads, T.cols, T.fx, T.arcs, o.rnd);
+                    if (D(ctx, arc * pxm >= 1.5 && rPx >= 0.3)) Emit.Ribbon(B, T.cs, T.ts, T.rads, T.cols, T.fx, T.arcs, o.rnd);
                 }
                 else
                 {
                     int radial = RingSegs(rPx, err, 3, 24);
                     if (realRibs) radial = Math.Max(radial, o.ribs * (ribDepthPx > 25 ? 4 : 3));
-                    int capRings = (int)M.Clamp(RoundI(Math.Sqrt(rLast * pxm / 4)), 1, 5);
+                    radial = D(ctx, radial);
+                    int capRings = D(ctx, (int)M.Clamp(RoundI(Math.Sqrt(rLast * pxm / 4)), 1, 5));
                     AreoleParams(ctx, o, cur, out double arOff, out double arSpacing, out double arSize);
                     double barkFreq = M.Clamp(M.JsRound(M.TAU * r0 / 0.025), 4, 16);
                     B.Mat(Kind.SOLID, o.rnd,
@@ -466,7 +536,7 @@ namespace PlantForge
             }
             foreach (var kd in o.kids)
             {
-                if (kd.seg >= m || age <= kd.o.birth) continue;
+                if (!D(ctx, kd.seg < m && age > kd.o.birth)) continue;
                 var at = SampleAt(kd.seg, kd.frac);
                 V3 A = at.t, O = M.AzDir(at.n, at.b, kd.az);
                 double sr = at.r * (realRibs || ctx.measure ? Emit.RibS(kd.az, o.ribs, o.ribDepth, o.ribPhase) : 1);
@@ -512,7 +582,7 @@ namespace PlantForge
                         break;
                     case FlowerOrgan fo:
                     {
-                        if (TinyFlowerSize(ctx, fo, out double tW, out double tH, out V3 tCol))
+                        if (D(ctx, TinyFlowerSize(ctx, fo, out double tW, out double tH, out V3 tCol)))
                         {
                             // крохотный цветок (или плод на нём) — в общую гроздь с соседями по этой оси
                             V3 fb0 = hasBase ? bse : M.Madd(at.p, O, sr * 0.9);
@@ -528,7 +598,7 @@ namespace PlantForge
                     case FruitOrgan fr:
                     {
                         V3 fb = hasBase ? bse : M.Madd(at.p, O, sr * 0.9);
-                        if (!TinyFruitSize(ctx, fr, out double tW, out double tH, out V3 tCol)) { BuildFruit(ctx, fr, fb, dir, at.fx); break; }
+                        if (!D(ctx, TinyFruitSize(ctx, fr, out double tW, out double tH, out V3 tCol))) { BuildFruit(ctx, fr, fb, dir, at.fx); break; }
                         AddTiny(fr, M.Madd(fb, dir, tH / 2), dir, tH, tW, tCol, fr.awnCol, at.fx);
                         break;
                     }
@@ -543,7 +613,7 @@ namespace PlantForge
                 var e = tiny[key];
                 V3 ax = e.last - e.first; double span = M.Len(ax);
                 double halfH = span / 2 + e.H / 2, halfW = e.W * 1.5;
-                if (Math.Max(halfW, halfH) * pxm < PX_min) continue;
+                if (D(ctx, Math.Max(halfW, halfH) * pxm < PX_min)) continue;
                 B.part = e.o.pi;
                 Emit.Sprite(B, e.sum * (1.0 / e.n), span > 1e-6 ? ax * (1 / span) : e.dir, halfW, halfH, e.col * (1.0 / e.n),
                     Spr.BERRY + Spr.AXIAL, 0, e.col2, 0, e.o.rnd, e.fx / e.n, 0);
@@ -553,7 +623,7 @@ namespace PlantForge
         // цветок вдали: головка и плод на ней мельче трёх пикселей — размеры для слияния в гроздь
         static bool TinyFlowerSize(Ctx ctx, FlowerOrgan o, out double W, out double H, out V3 col)
         {
-            W = 0; H = 0; col = V3.Zero;
+            W = 0; H = 0; col = o.sepalCol;
             double age = ctx.age, pxm = ctx.pxm;
             if (ctx.measure || age <= o.birth) return false;
             double fg = 0; bool hasCol = false;
@@ -577,7 +647,7 @@ namespace PlantForge
         // плод мельче полутора-двух пикселей: размеры для слияния в гроздь
         static bool TinyFruitSize(Ctx ctx, FruitOrgan o, out double W, out double H, out V3 col)
         {
-            W = 0; H = 0; col = V3.Zero;
+            W = 0; H = 0; col = o.unripe;
             if (ctx.measure) return false;
             bool spike = o.grains > 1 || o.awn > 0;
             double g = M.Grow(ctx.age, o.birth, o.dur), R = o.size * Math.Pow(g, 0.9);
@@ -622,7 +692,10 @@ namespace PlantForge
             ((long)Math.Floor(x / c)).ToString(CultureInfo.InvariantCulture) + "," + ((long)Math.Floor(y / c)).ToString(CultureInfo.InvariantCulture) + "," + ((long)Math.Floor(z / c)).ToString(CultureInfo.InvariantCulture);
         static void AddFoliage(Ctx ctx, V3 p, double len, double area, V3 col, V3 light, double fb, int pi)
         {
-            string key = CellKey(p.x, p.y, p.z, ctx.cell);
+            // ячейка — тоже решение: лист растущего растения не перескакивает в соседнее облако посреди перехода
+            double c = ctx.cell;
+            int cx = D(ctx, (int)Math.Floor(p.x / c)), cy = D(ctx, (int)Math.Floor(p.y / c)), cz = D(ctx, (int)Math.Floor(p.z / c));
+            string key = cx.ToString(CultureInfo.InvariantCulture) + "," + cy.ToString(CultureInfo.InvariantCulture) + "," + cz.ToString(CultureInfo.InvariantCulture);
             if (ctx.leafAxis != null) key += "|" + ctx.leafAxis;
             if (!ctx.foliage.TryGetValue(key, out var e))
             {
@@ -674,7 +747,7 @@ namespace PlantForge
                 double hH = M.Clamp(1.8 * Math.Sqrt(l1) + len * 0.6, len * 0.75, Math.Max(cap, len * 0.75));
                 double hW = M.Clamp(1.8 * Math.Sqrt(lPerp) + len * 0.6, len * 0.75, Math.Max(cap, len * 0.75));
                 hH = Math.Max(hH, hW);
-                bool axial = hH > hW * 1.35;
+                bool axial = D(ctx, hH > hW * 1.35);
                 if (!axial) hW = hH = Math.Max(hH, hW);
                 double R = Math.Sqrt(hW * hH);
                 double leaves = M.Clamp(M.JsRound(3 + e.n * 1.5), 4, 12);
@@ -694,11 +767,11 @@ namespace PlantForge
             double rMaxPx = 0, rSum = 0, len = 0;
             for (int j = 0; j < cs.Count; j++) { rMaxPx = Math.Max(rMaxPx, rads[j] * pxm); rSum += rads[j]; if (j > 0) len += M.Len(cs[j] - cs[j - 1]); }
             if (ctx.measure) { for (int j = 0; j < cs.Count; j++) B.Grow(cs[j], rads[j]); return; }
-            if (len * pxm < PX_thinLen) return;
+            if (D(ctx, len * pxm < PX_thinLen)) return;
             var cols = new List<V3>(cs.Count); var arcs = new List<double> { 0 };
             for (int j = 0; j < cs.Count; j++) cols.Add(col);
             for (int j = 1; j < cs.Count; j++) arcs.Add(arcs[j - 1] + M.Len(cs[j] - cs[j - 1]));
-            if (rSum / cs.Count * pxm < PX_thin) { Emit.Ribbon(B, cs, ts, rads, cols, fx, arcs, rnd); return; }
+            if (D(ctx, rSum / cs.Count * pxm < PX_thin)) { Emit.Ribbon(B, cs, ts, rads, cols, fx, arcs, rnd); return; }
             var ns = new List<V3>(); var bs = new List<V3>();
             V3 nn = n0;
             for (int j = 0; j < cs.Count; j++)
@@ -708,7 +781,7 @@ namespace PlantForge
             }
             B.Mat(Kind.SOLID, rnd);
             Emit.Tube(B, new TubeData { cs = cs, ts = ts, ns = ns, bs = bs, rads = rads, cols = cols, fx = fx, arcs = arcs },
-                RingSegs(rMaxPx, err, 3, 8), 0, 0, 0, cap ? rads[rads.Count - 1] * 0.7 : 0, cap ? 1 : 0);
+                D(ctx, RingSegs(rMaxPx, err, 3, 8)), 0, 0, 0, cap ? Math.Max(rads[rads.Count - 1] * 0.7, 1e-7) : 0, cap ? 1 : 0);
         }
         // Черешок и главная жилка — одна трубка: начинается внутри стебля с утолщением,
         // идёт по черешку и уходит в лист по средней линии, сужаясь к нулю
@@ -720,7 +793,7 @@ namespace PlantForge
             for (int j = 0; j < cs.Count; j++) { rSum += rads[j]; rMax = Math.Max(rMax, rads[j]); }
             var arcs = new List<double> { 0 };
             for (int j = 1; j < cs.Count; j++) arcs.Add(arcs[j - 1] + M.Len(cs[j] - cs[j - 1]));
-            if (rSum / cs.Count * pxm >= PX_vein)
+            if (D(ctx, rSum / cs.Count * pxm >= PX_vein))
             {
                 var ns = new List<V3>(); var bs = new List<V3>();
                 V3 nn = n0;
@@ -730,19 +803,19 @@ namespace PlantForge
                     ns.Add(nn); bs.Add(M.Cross(ts[j], nn));
                 }
                 B.Mat(Kind.SOLID, rnd, new double[] { 0, 0, 0.15, 0 });
-                Emit.Tube(B, new TubeData { cs = cs, ts = ts, ns = ns, bs = bs, rads = rads, cols = cols, fx = fx, arcs = arcs }, RingSegs(rMax * pxm, err, 3, 8), 0, 0, 0, 0, 0);
+                Emit.Tube(B, new TubeData { cs = cs, ts = ts, ns = ns, bs = bs, rads = rads, cols = cols, fx = fx, arcs = arcs }, D(ctx, RingSegs(rMax * pxm, err, 3, 8)), 0, 0, 0, 0, 0);
                 return;
             }
             // тонкая: только черешок лентой (жилку дорисует шейдер листа); тоньше ~0.8 px его за листом не видно
             int n = Math.Max(2, petioleN);
-            if (arcs[n - 1] * pxm < PX_thinLen || rSum / cs.Count * pxm < 0.4) return;
+            if (D(ctx, arcs[n - 1] * pxm < PX_thinLen || rSum / cs.Count * pxm < 0.4)) return;
             Emit.Ribbon(B, cs, ts, rads, cols, fx, arcs, rnd, n);
         }
         // изогнутая кривая Эрмита, разбитая по пикселям
         static void HermiteCurve(Ctx ctx, V3 a, V3 ta, V3 b, V3 tb, int maxSegs, out List<V3> cs, out List<V3> ts)
         {
             double span = M.Len(b - a);
-            int nSeg = ctx.measure ? 1 : ArcSegs(span * ctx.pxm, M.AngleBetween(M.Norm(ta), M.Norm(tb)), ctx.err, maxSegs);
+            int nSeg = ctx.measure ? 1 : D(ctx, ArcSegs(span * ctx.pxm, M.AngleBetween(M.Norm(ta), M.Norm(tb)), ctx.err, maxSegs));
             cs = new List<V3>(nSeg + 1); ts = new List<V3>(nSeg + 1);
             V3 tbn = M.Norm(tb);
             for (int k = 0; k <= nSeg; k++)
@@ -759,7 +832,7 @@ namespace PlantForge
             var B = ctx.B;
             double g = M.Grow(age, o.birth, o.dur);
             double total = o.length * Math.Pow(g, 0.85);
-            if (total < 1e-4) return;
+            if (D(ctx, total < 1e-4)) return;
             B.part = o.pi;
             double phi = M.Lerp(0.2, angle + o.angJ, M.Smooth(g * 1.15));
             V3 start = M.Madd(nodeP, O, stemR * 0.2);          // основание — внутри стебля
@@ -781,7 +854,7 @@ namespace PlantForge
             // черешок: выходит из стебля почти вдоль него и плавно отгибается к листу
             V3 bladeStart = M.Madd(start, dir, stemR * 0.6);
             List<V3> petCs = null, petTs = null;
-            if (pl > 1e-4 && pr > 1e-5)
+            if (D(ctx, pl > 1e-4 && pr > 1e-5))
             {
                 V3 pEnd = M.Madd(start, dir, pl + stemR * 0.8);
                 double span = M.Len(pEnd - start);
@@ -793,13 +866,13 @@ namespace PlantForge
             if (ctx.measure) { B.Grow(start, pr * 2); B.Grow(bladeStart, wid); B.Grow(M.Madd(bladeStart, dir, bl), wid); return; }
 
             double lenPx = bl * pxm, widPx = wid * pxm;
-            if (lenPx < PX_min) return;
+            if (D(ctx, lenPx < PX_min)) return;
             double young = M.Clamp01((1 - g) * 0.8 + o.tint);
             V3 baseCol = M.MixC(o.col, o.young, young);
             if (o.shade > 0) baseCol = M.ScaleC(baseCol, 1 - o.shade * 0.6 * (1 - Exposure(ctx, M.Madd(bladeStart, dir, bl * 0.5), dir)));
             void FxLeaf(double u, out double fb, out double ff) { fb = fxBase + (pl + u * bl) * o.sway * 0.3; ff = u * o.sway; }
             // мелкий лист (или веточка-карточка, чьи листочки уже мельче ~4 px) — в облако листвы
-            if (lenPx < PX_leafCluster * ctx.cluster * (o.cluster > 1 ? 2.8 : 1))
+            if (D(ctx, lenPx < PX_leafCluster * ctx.cluster * (o.cluster > 1 ? 2.8 : 1)))
             {
                 FxLeaf(0.5, out double fbh, out _);
                 AddFoliage(ctx, M.Madd(bladeStart, dir, bl * 0.5), bl, bl * wid * 1.3 * (o.cluster > 1 ? 0.8 : 1), baseCol, o.light, fbh, o.pi);
@@ -814,7 +887,7 @@ namespace PlantForge
             {
                 Emit.BladeStrip(B, bladeStart, dir, side0, new BladeOpts
                 {
-                    rows = ArcSegs(lenPx, Math.Abs(bend) + Math.Abs(o.twist * g) * 0.5, err * 2.5, 5), cols = 2, full = true,
+                    rows = D(ctx, ArcSegs(lenPx, Math.Abs(bend) + Math.Abs(o.twist * g) * 0.5, err * 2.5, 5)), cols = 2, full = true,
                     len = bl, wid = wid, bend = bend, bendPow = 1.4, lateral = o.lateral * g, twist = o.twist * g,
                     fx = FxLeaf, rnd = o.rnd, color = (u, v, under) => M.MixC(baseCol, o.light, (1 - u) * 0.1 + (under ? 0.3 : 0)),
                     sh = new[] { o.cluster + M.Clamp(o.widest, 0.15, 0.85), bl / Math.Max(wid, 1e-5), o.teethCode, 0.36 },
@@ -826,6 +899,7 @@ namespace PlantForge
             // волна края: крупной геометрией — только когда рядов хватает; мелкую рябь рисует шейдер
             double wave = o.wave * 0.6 * M.Smooth(g);
             if (wave * widPx > 6 && lenPx > 150) rows = Math.Max(rows, 6);
+            rows = D(ctx, rows);
             if (rows < 5) wave = 0;
             double tipA = o.tipAmount;
             V3 Color(double u, double v, bool under)
@@ -835,12 +909,12 @@ namespace PlantForge
                 return under ? M.MixC(c, o.light, 0.35) : c;
             }
             double thick = o.thickness * 2 * wid;
-            if (round > 0.3 && thick * pxm > 3 && lenPx > 60)
+            if (D(ctx, round > 0.3 && thick * pxm > 3 && lenPx > 60))
             {
                 // мясистый лист суккулента вблизи: замкнутая линза — объём без дыр
                 Emit.Lens(B, bladeStart, dir, side0, new LensOpts
                 {
-                    rows = (int)M.Clamp(RoundI(Math.Sqrt(lenPx) * 0.55), 4, 12), segs = widPx > 100 ? 10 : widPx > 40 ? 8 : 6,
+                    rows = D(ctx, (int)M.Clamp(RoundI(Math.Sqrt(lenPx) * 0.55), 4, 12)), segs = D(ctx, widPx > 100 ? 10 : widPx > 40 ? 8 : 6),
                     len = bl, wid = wid, thick = thick, A = o.shapeA, Bx = o.shapeB, bend = bend, bendPow = 1.6, twist = o.twist * g,
                     fold = Math.Max(0, fold) * 0.8, keel = 0.5, channel = 0.4, gloss = 0.12, fx = FxLeaf, rnd = o.rnd,
                     color = (u, v, under) => M.MixC(Color(u, v, under), M.ScaleC(baseCol, 0.88), Math.Pow(Math.Abs(v), 4) * 0.25),
@@ -852,6 +926,7 @@ namespace PlantForge
             double curlPx = (Math.Abs(curl) + wave * 0.5) * widPx;
             int cols = Math.Abs(fold) * widPx > 3 * err || curlPx > 3 * err || dome * widPx > 3 * err ? 3 : 2;
             if (widPx > 30 && (Math.Abs(curl) + Math.Abs(fold) * 0.5 + dome) * widPx > 7 * err) cols = 5;
+            cols = D(ctx, cols);
             var blade = Emit.BladeStrip(B, bladeStart, dir, side0, new BladeOpts
             {
                 rows = rows, cols = cols, len = bl, wid = wid, bend = bend, bendPow = 1.6, lateral = o.lateral * g, twist = o.twist * g, asym = o.asym,
@@ -882,7 +957,7 @@ namespace PlantForge
                 double u = (double)kk / nb;
                 if (u > midLen + 1e-6 && kk > 1) break;
                 double t = Math.Min(1, u / midLen), rk = rv * M.Lerp(1, 0.12, Math.Pow(t, 0.8));
-                if (rk * pxm < 0.9 && kk > 1) break;                // дальше жилка тоньше пикселя — её дорисует шейдер
+                if (D(ctx, rk * pxm < 0.9 && kk > 1)) break;        // дальше жилка тоньше пикселя — её дорисует шейдер
                 cs.Add(blade.mids[kk]); ts.Add(blade.tans[kk]); rads.Add(rk);
                 cols2.Add(M.MixC(vcol, baseCol, t * 0.6));
                 FxLeaf(u, out double fbu, out _);
@@ -896,7 +971,7 @@ namespace PlantForge
         {
             double age = ctx.age, pxm = ctx.pxm, err = ctx.err;
             var B = ctx.B;
-            if (age <= o.birth) return;
+            if (!D(ctx, age > o.birth)) return;
             B.part = o.pi;
             double bud = M.Grow(age, o.birth, o.budDur);
             double op = M.Grow(age, o.openStart, o.openDur);
@@ -915,7 +990,7 @@ namespace PlantForge
             V3 c = bse; double rT = rTip, fxF = fxBase;
             // цветоножка: тонкий стебелёк, на котором голова поворачивается
             double stalk = o.stalk * M.Smooth(bud * 1.6);
-            if (stalk > 1e-4)
+            if (D(ctx, stalk > 1e-4))
             {
                 double sr = Math.Max(0.0007, Math.Min(rTip * 0.8, o.size * 0.05 + 0.0008)) * M.Lerp(0.5, 1, M.Smooth(bud));
                 V3 end = M.Madd(bse, dir, stalk * 0.62) + A * (stalk * 0.4);
@@ -939,7 +1014,7 @@ namespace PlantForge
             {
                 foreach (var kd in o.kids)
                 {
-                    if (age <= kd.o.birth || !(kd.o is FruitOrgan fr)) continue;
+                    if (!(kd.o is FruitOrgan fr) || !D(ctx, age > kd.o.birth)) continue;
                     V3 Ok = M.AzDir(nR, bR, kd.az);
                     BuildFruit(ctx, fr, c0, M.Rot(A, M.Norm(M.Cross(A, Ok), M.Perp(A)), kd.angle), fxF);
                 }
@@ -950,11 +1025,11 @@ namespace PlantForge
             double headR = S * M.Smooth(bud) * (1 - 0.45 * wi) + recR + tubeH * 0.3;
             double headPx = headR * 2 * pxm;
             // у многолепестковой корзинки мелкие детали теряются раньше — карточка включается на большем размере
-            if (headPx < PX_flowerCard * (1 + Math.Max(0, o.petals.Count - 6) / 16.0))
+            if (D(ctx, headPx < PX_flowerCard * (1 + Math.Max(0, o.petals.Count - 6) / 16.0)))
             {
-                if (headPx > PX_min * 2)
+                if (D(ctx, headPx > PX_min * 2))
                 {
-                    if (op < 0.35 || wi >= 0.9)
+                    if (D(ctx, op < 0.35 || wi >= 0.9))
                     {
                         // бутон или облетевший цветок — шарик цвета чашечки
                         double rb = Math.Max(recR, S * M.Smooth(bud) * 0.28) * (wi >= 0.9 ? 0.7 : 1);
@@ -977,7 +1052,7 @@ namespace PlantForge
 
             // цветоложе
             double recPx = recR * pxm;
-            if (tubeH > 1e-5)
+            if (D(ctx, tubeH > 1e-5))
             {
                 // трубка: плавная «ваза» от стебля к цветку, чешуйки черепицей рисует шейдер
                 double tR = Math.Max(recR * 0.62, rT * 1.15), T = tubeH;
@@ -987,19 +1062,19 @@ namespace PlantForge
                     new[] { recR * 0.85, T + recH * 0.7 }, new[] { recR * 0.9, T + recH }, new[] { recR * 0.5, T + recH * 1.08 }, new[] { 0, T + recH * 1.1 },
                 };
                 B.Mat(Kind.SOLID, o.rnd, new double[] { -2, 0, 0.1, 0 });
-                Emit.Lathe(B, c, A, nR, bR, recPx > 6 ? prof : new[] { prof[0], prof[2], prof[4], prof[7] }, RingSegs(recPx, err, 5, 14),
+                Emit.Lathe(B, c, A, nR, bR, D(ctx, recPx > 6) ? prof : new[] { prof[0], prof[2], prof[4], prof[7] }, D(ctx, RingSegs(recPx, err, 5, 14)),
                     t => M.MixC(o.sepalCol, o.petalBase, M.Smooth(t * 1.2) * 0.75), fxF);
             }
-            else if (fg < 0.3)
+            else if (D(ctx, fg < 0.3))
             {
                 // цветоложе (когда наливается плод, его закрывает плод — не рисуем)
                 B.Mat(Kind.SOLID, o.rnd);
-                Emit.Lathe(B, c, A, nR, bR, recPx > 10
+                Emit.Lathe(B, c, A, nR, bR, D(ctx, recPx > 10)
                     ? new[] { new[] { rT, 0 }, new[] { M.Lerp(rT, recR * 0.6, 0.5), recH * 0.35 }, new[] { recR * 0.85, recH * 0.8 }, new[] { recR * 0.9, recH }, new[] { recR * 0.5, recH * 1.08 }, new[] { 0, recH * 1.1 } }
                     : new[] { new[] { rT, 0 }, new[] { recR * 0.85, recH * 0.8 }, new[] { recR * 0.55, recH * 1.06 }, new[] { 0, recH * 1.1 } },
-                    RingSegs(recPx, err, 4, 14), _ => o.sepalCol, fxF);
+                    D(ctx, RingSegs(recPx, err, 4, 14)), _ => o.sepalCol, fxF);
             }
-            if (bud <= 0) return;
+            if (D(ctx, bud <= 0)) return;
 
             // чашелистики
             foreach (var sp in o.sepals)
@@ -1009,11 +1084,11 @@ namespace PlantForge
                 V3 d = M.Norm(A * Math.Cos(phi) + O * Math.Sin(phi));
                 if (hasSurf) d = KeepOut(d, surfN, 0.1);
                 double len = S * o.sepalSize * sp.lenS * M.Smooth(bud);
-                if (len * pxm < 1.5) continue;
+                if (D(ctx, len * pxm < 1.5)) continue;
                 double bend = M.Lerp(-0.2, 0.3, op);
                 Emit.BladeStrip(B, M.Madd(M.Madd(c0, O, recR * 0.75), A, -recH * 0.3 - tubeH * 0.08), d, M.Norm(M.Cross(A, O)), new BladeOpts
                 {
-                    rows = ArcSegs(len * pxm, Math.Abs(bend), err, 4), cols = len * 0.42 * pxm > 14 ? 3 : 2,
+                    rows = D(ctx, ArcSegs(len * pxm, Math.Abs(bend), err, 4)), cols = D(ctx, len * 0.42 * pxm > 14 ? 3 : 2),
                     len = len, wid = len * 0.42, bend = bend, bendPow = 1.5, fold = 0.15, cup = 0.3, twist = sp.twist * op,
                     fx = (double u, out double fb, out double ff) => { fb = fxF; ff = u * o.sway * 0.4; }, rnd = o.rnd,
                     color = (u, v, under) => M.MixC(M.ScaleC(o.sepalCol, 0.9), o.sepalCol, u),
@@ -1022,7 +1097,7 @@ namespace PlantForge
             }
 
             // лепестки
-            if (wi < 1)
+            if (D(ctx, wi < 1))
             {
                 double fall = 1 - M.Smooth((wi - 0.55) / 0.45);
                 double fringe = o.fringe > 0 ? M.JsRound(6 + 10 * o.width) + Math.Min(0.99, o.fringe) : 0;
@@ -1031,7 +1106,7 @@ namespace PlantForge
                     double oo = M.Grow(age, pt.open, o.openDur);
                     double lenP = S * pt.lenS * M.Smooth(bud) * M.Lerp(0.62, 1, oo) * (1 - 0.45 * wi) * fall;
                     double lenPx = lenP * pxm;
-                    if (lenPx < 1.2) continue;
+                    if (D(ctx, lenPx < 1.2)) continue;
                     double phi = M.Lerp(0.1, o.open * (pt.layer != 0 ? Math.Pow(0.8, pt.layer) : 1) + pt.angJ, M.Smooth(oo)) + wi * 0.8;
                     V3 O = M.AzDir(nR, bR, pt.az);
                     V3 d = M.Norm(A * Math.Cos(phi) + O * Math.Sin(phi));
@@ -1039,10 +1114,10 @@ namespace PlantForge
                     double tint = (1 - oo) * 0.5;
                     double bend = M.Lerp(-0.45, o.curl, oo) + wi * 0.5;
                     double widPx = lenP * o.width * pxm, cup = M.Lerp(1.0, o.cup, oo);
-                    int rows = ArcSegs(lenPx, Math.Abs(bend) + Math.Abs(pt.lateral * oo) + Math.Abs(pt.twist * oo) * 0.5, err, 8);
+                    int rows = D(ctx, ArcSegs(lenPx, Math.Abs(bend) + Math.Abs(pt.lateral * oo) + Math.Abs(pt.twist * oo) * 0.5, err, 8));
                     // объём: желобок по середине и выгнутое сечение — вблизи пятью столбцами вершин
                     const double crease = 0.08;
-                    int pcols = (cup + crease) * widPx > 2.5 * err && widPx > 8 ? (widPx > 40 ? 5 : 3) : 2;
+                    int pcols = D(ctx, (cup + crease) * widPx > 2.5 * err && widPx > 8 ? (widPx > 40 ? 5 : 3) : 2);
                     double wiL = wi;
                     Emit.BladeStrip(B, M.Madd(M.Madd(c0, O, recR * 0.45), A, pt.layer * 0.01 * (S / 0.36)), d, M.Norm(M.Cross(A, O)), new BladeOpts
                     {
@@ -1065,14 +1140,14 @@ namespace PlantForge
 
             // серединка (пока не начал наливаться плод)
             double cr = o.center * M.Smooth(op) * (1 - 0.5 * wi) * (1 - M.Smooth(fg * 3));
-            if (cr * pxm > PX_min)
+            if (D(ctx, cr * pxm > PX_min))
             {
-                int K = (int)M.Clamp(RoundI(Math.Sqrt(cr * pxm / 2)), 2, 5);
+                int K = D(ctx, (int)M.Clamp(RoundI(Math.Sqrt(cr * pxm / 2)), 2, 5));
                 var prof = new double[K + 1][];
                 for (int q = 0; q <= K; q++) { double a = (double)q / K * Math.PI / 2; prof[q] = new[] { cr * Math.Cos(a), cr * o.centerHeight * Math.Sin(a) }; }
                 V3 light = M.MixC(o.centerCol, new V3(1, 0.97, 0.9), 0.25);
                 B.Mat(Kind.SOLID, o.rnd, new double[] { -1, 0, 0.15, 0 });           // -1: шейдер рисует цветочки серединки бугорками
-                Emit.Lathe(B, M.Madd(c0, A, -cr * 0.05), A, nR, bR, prof, RingSegs(cr * pxm, err, 4, 14), t => M.MixC(o.centerCol, light, t * 0.8), fxF);
+                Emit.Lathe(B, M.Madd(c0, A, -cr * 0.05), A, nR, bR, prof, D(ctx, RingSegs(cr * pxm, err, 4, 14)), t => M.MixC(o.centerCol, light, t * 0.8), fxF);
             }
             KidsFruit();
         }
@@ -1084,7 +1159,7 @@ namespace PlantForge
             var B = ctx.B;
             double g = M.Grow(age, o.birth, o.dur);
             double R = o.size * Math.Pow(g, 0.9);
-            if (R < 1e-4) return;
+            if (D(ctx, R < 1e-4)) return;
             B.part = o.pi;
             double rip = M.Grow(age, o.ripenStart, o.ripenDur);
             V3 F = M.TurnToward(dir, V3.Down, o.hang * M.Smooth(g));
@@ -1092,7 +1167,7 @@ namespace PlantForge
             double fxF = fxBase + o.stalk * o.sway * 2;
             V3 top = bse;
             double sl = o.stalk * M.Smooth(g * 2);
-            if (sl > 1e-4 && (ctx.measure || sl * pxm >= 8))
+            if (D(ctx, sl > 1e-4 && (ctx.measure || sl * pxm >= 8)))
             {
                 V3 end = M.Madd(bse, F, sl);
                 HermiteCurve(ctx, bse, dir * sl, end, F * sl, 3, out var cs, out var ts);
@@ -1120,12 +1195,12 @@ namespace PlantForge
                 int nG = Math.Max(1, o.grains);
                 double gl = 2 * R * o.elong, awnL = o.awn * gl * M.Smooth(g * 1.2);
                 double H = gl + awnL, halfW = R / (0.36 + 0.12 / nG);
-                if (Math.Max(halfW, H / 2) * pxm < PX_min) return;
+                if (D(ctx, Math.Max(halfW, H / 2) * pxm < PX_min)) return;
                 Emit.Sprite(B, M.Madd(top, F, H / 2), F, halfW, H / 2, col, Spr.GRAIN + Spr.AXIAL, nG + Math.Min(0.9, awnL / H), o.awnCol, 0, o.rnd, fxF, 0);
                 return;
             }
             double Rpx = R * pxm;
-            if (Rpx < PX_min) return;
+            if (D(ctx, Rpx < PX_min)) return;
             V3 nF = M.Perp(F), bF = M.Cross(F, nF);
             // плод без острого носика — эллипсоид-импостер: 2 треугольника при любом размере
             if (o.point < 0.25)
@@ -1139,17 +1214,18 @@ namespace PlantForge
                 return;
             }
             // мелкий заострённый плод — карточка
-            if (Rpx < PX_fruitSprite)
+            if (D(ctx, Rpx < PX_fruitSprite))
             {
                 double hh = R * o.elong;
                 Emit.Sprite(B, M.Madd(top, F, hh), F, R * o.squash, hh, col, Spr.BERRY + Spr.AXIAL, 0, M.ScaleC(col, 1.2), o.gloss, o.rnd, fxF, 0);
                 return;
             }
             // тело плода: вращение профиля с долями; детализация — по размеру на экране
-            int ring = RingSegs(Rpx, err, 5, 20);
+            int ring = D(ctx, RingSegs(Rpx, err, 5, 20));
             int rows = (int)M.Clamp(Math.Ceiling(ring / 2.0), 3, 10) + 1;
             int segsN = ring;
             if (o.lobes > 0 && Rpx * o.lobeDepth > err) segsN = Math.Max(segsN, o.lobes * (Rpx * o.lobeDepth > 6 ? 4 : 2));
+            segsN = D(ctx, segsN);
             var G = new V3[rows * segsN]; var centers = new V3[rows]; var poleN = new V3[rows]; var lobeF = new double[rows * segsN];
             V3 mid = M.Madd(top, F, R * o.elong);
             for (int r = 0; r < rows; r++)
@@ -1190,10 +1266,10 @@ namespace PlantForge
                 V3 O = M.AzDir(nF, bF, o.calyxRot + (double)i / o.calyx * M.TAU);
                 V3 d = M.Rot(up, M.Norm(M.Cross(up, O), M.Perp(up)), 1.65);
                 double len = R * o.calyxSize * 1.2 * M.Smooth(g * 1.5);
-                if (len * pxm < 1.5) continue;
+                if (D(ctx, len * pxm < 1.5)) continue;
                 Emit.BladeStrip(B, M.Madd(top, F, R * 0.04), d, M.Norm(M.Cross(up, O)), new BladeOpts
                 {
-                    rows = ArcSegs(len * pxm, 0.9, err, 3), cols = 2, len = len, wid = len * 0.3, bend = 0.75, bendPow = 1.3, fold = 0.1,
+                    rows = D(ctx, ArcSegs(len * pxm, 0.9, err, 3)), cols = 2, len = len, wid = len * 0.3, bend = 0.75, bendPow = 1.3, fold = 0.1,
                     fx = (double u, out double fb, out double ff) => { fb = fxF; ff = 0; }, rnd = o.rnd,
                     color = (u, v, under) => M.MixC(M.ScaleC(o.stalkCol, 0.85), o.stalkCol, u),
                     sh = new[] { Math.Log(0.5) / Math.Log(0.3), 1.5, 0, 0 }, sh2 = new double[] { 0, 0, 0, 0.3 },
@@ -1206,18 +1282,18 @@ namespace PlantForge
         {
             var B = ctx.B;
             double g = M.Grow(ctx.age, o.birth, o.dur);
-            if (g <= 0) return;
+            if (D(ctx, g <= 0)) return;
             B.part = o.pi;
             double sg = M.Smooth(g);
             if (ctx.measure) { B.Grow(surfP, o.length * sg * 1.25); return; }
-            int mode = SpineMode(ctx, o);
+            int mode = D(ctx, SpineMode(ctx, o));
             if (mode == 0) return;
             V3 T1 = M.Norm(A - N * M.Dot(A, N), M.Perp(N)), T2 = M.Cross(N, T1);
             double ra = (o.length * 0.12 + 0.002) * o.areole * sg;
             if (mode == 2)
             {
                 // опушка — диск на карточке; каждая игла — узкая карточка вдоль себя
-                if (ra > 1e-4) Emit.Sprite(B, M.Madd(surfP, N, ra * 0.3), N, ra, ra, o.areoleCol, Spr.STAR + Spr.DISK, 0, o.areoleCol, 0.95, o.rnd, fxBase, 0);
+                if (D(ctx, ra > 1e-4)) Emit.Sprite(B, M.Madd(surfP, N, ra * 0.3), N, ra, ra, o.areoleCol, Spr.STAR + Spr.DISK, 0, o.areoleCol, 0.95, o.rnd, fxBase, 0);
                 foreach (var sp in o.spines)
                 {
                     double st = Math.Sin(sp.theta), ct = Math.Cos(sp.theta);
@@ -1234,7 +1310,7 @@ namespace PlantForge
             int radial = o.spines.Count - (central != null ? 1 : 0);
             Emit.Sprite(B, M.Madd(surfP, N, o.length * sg * 0.12), N, Rs, Rs, o.col, Spr.STAR + Spr.DISK, Math.Max(1, radial), o.tipCol,
                 ra > 0 ? M.Clamp(ra / Rs, 0.08, 0.35) : 0, o.rnd, fxBase, 0);
-            if (central != null && o.length * central.lenS * sg * ctx.pxm >= PX_star * 1.6)
+            if (central != null && D(ctx, o.length * central.lenS * sg * ctx.pxm >= PX_star * 1.6))
             {
                 double len = o.length * central.lenS * sg;
                 V3 d = M.Norm(N * Math.Cos(central.theta) + T1 * Math.Sin(central.theta));

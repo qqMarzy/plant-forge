@@ -283,6 +283,42 @@ namespace PFDev
             return $"ready: {n} plants";
         }
 
+        /// <summary>Снимок того, что видно во вьюпортах редактора: окно сцены (его камера и размер) и окно игры (его размер).</summary>
+        public static string ShotViews(string file)
+        {
+            var log = new System.Text.StringBuilder();
+            var sv = UnityEditor.SceneView.lastActiveSceneView;
+            if (sv && sv.camera)
+            {
+                var c = sv.camera;
+                log.Append("scene ").Append(c.pixelWidth).Append('x').Append(c.pixelHeight).Append(": ").Append(Render(c, c.pixelWidth, c.pixelHeight, file + "_scene")).Append("; ");
+            }
+            var gv = UnityEditor.Handles.GetMainGameViewSize();
+            var cam = Camera.main;
+            if (cam) log.Append("game ").Append((int)gv.x).Append('x').Append((int)gv.y).Append(": ").Append(Render(cam, Mathf.Max(64, (int)gv.x), Mathf.Max(64, (int)gv.y), file + "_game"));
+            return log.ToString();
+        }
+
+        static string Render(Camera cam, int w, int h, string file)
+        {
+            var rt = RenderTexture.GetTemporary(new RenderTextureDescriptor(w, h, RenderTextureFormat.ARGB32, 24) { sRGB = true });
+            var prev = RenderTexture.active;
+            try
+            {
+                var req = new UnityEngine.Rendering.RenderPipeline.StandardRequest { destination = rt };
+                UnityEngine.Rendering.RenderPipeline.SubmitRenderRequest(cam, req);
+                RenderTexture.active = rt;
+                var tex = new Texture2D(w, h, TextureFormat.RGB24, false, false);
+                tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+                tex.Apply();
+                var path = Path.Combine(Harness.Root, "shots", file + ".png");
+                File.WriteAllBytes(path, tex.EncodeToPNG());
+                Object.DestroyImmediate(tex);
+                return path;
+            }
+            finally { RenderTexture.active = prev; RenderTexture.ReleaseTemporary(rt); }
+        }
+
         /// <summary>Снимок с произвольной точки (для сравнения с образцом), камера игрока возвращается на место.</summary>
         public static string ShotFrom(string file, float x, float y, float z, float yaw, float pitch, float fov)
         {

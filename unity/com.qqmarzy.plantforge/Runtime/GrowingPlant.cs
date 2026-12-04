@@ -7,9 +7,11 @@
 //  В игре растение по умолчанию вырастает само из семечка. Рост плавный:
 //  видимый уровень пересобирается часто (общая очередь на все растения
 //  с бюджетом времени на кадр, первыми — самые заметные), причём меш
-//  собирается чуть «на вырост» — на возраст немного впереди, — а до этого
-//  возраста он плавно дорастает от того, что было видно. Видимый размер
-//  непрерывен, а в момент своего возраста меш точный.
+//  хранит две формы одной сетки — «сейчас» и чуть «на вырост», — и шейдер
+//  каждый кадр ведёт каждую вершину от первой ко второй. Следующая пара
+//  собирается заранее и начинается ровно с той формы, к которой пришла
+//  предыдущая («ключевые кадры»), — каждый лист, стебель и цветок движется
+//  непрерывно, без рывков на пересборках.
 // ============================================================================
 using System;
 using System.Collections.Generic;
@@ -77,7 +79,7 @@ namespace PlantForge
         [Tooltip("Материал растения (шейдер PlantForge/Plant). Пусто — общий по умолчанию")] public Material material;
         [Tooltip("Материал плодов (шейдер PlantForge/PlantImpostor). Пусто — общий по умолчанию")] public Material impostorMaterial;
         public ShadowCastingMode shadows = ShadowCastingMode.On;
-        [Range(0.001f, 0.05f), Tooltip("Как часто пересобирать видимый уровень, пока растение растёт (доля роста). Между пересборками рост досчитывается плавно")] public float rebuildStep = 0.004f;
+        [Range(0.001f, 0.05f), Tooltip("Как часто пересобирать видимый уровень, пока растение растёт (доля роста). Между пересборками форма плавно перетекает в следующую")] public float rebuildStep = 0.012f;
 
         public PlantInstance Instance => inst;
         public double Days => inst?.days ?? 0;
@@ -101,6 +103,13 @@ namespace PlantForge
         PlantSpecies instSpecies;
         readonly Mesh[] meshes = new Mesh[4];
         readonly MeshRenderer[] renderers = new MeshRenderer[4];
+        readonly MeshFilter[] filters = new MeshFilter[4];
+        // следующий ключевой кадр, собранный заранее: меш spare с формами pendA → pendB, ставится в момент age = pendA
+        readonly Mesh[] spare = new Mesh[4];
+        readonly double[] pendA = { double.NaN, double.NaN, double.NaN, double.NaN }, pendB = { double.NaN, double.NaN, double.NaN, double.NaN };
+        readonly bool[] pendMorph = new bool[4];
+        readonly Vector3[] pendExtA = new Vector3[4], pendExtB = new Vector3[4];
+        readonly int[] pendTris = new int[4];
         readonly double[] builtAge = { double.NaN, double.NaN, double.NaN, double.NaN };
         readonly int[] tris = new int[4];
         readonly bool[] dirty = { true, true, true, true };
@@ -108,6 +117,11 @@ namespace PlantForge
         // видимый размер идёт по прямой от того, что было видно при сборке (dispAge, dispExt), к размеру меша (meshExt)
         readonly Vector3[] meshExt = new Vector3[4], dispExt = new Vector3[4];
         readonly double[] dispAge = { double.NaN, double.NaN, double.NaN, double.NaN };
+        // плавный рост по вершинам: меш уровня хранит форму «сейчас» (возраст morphA) и «на вырост» (builtAge);
+        // NaN — обычный меш (тогда — запасной путь: растяжение дочернего объекта)
+        readonly double[] morphA = { double.NaN, double.NaN, double.NaN, double.NaN };
+        readonly Vector3[] morphExt = new Vector3[4];
+        readonly float[] morphShown = { -1, -1, -1, -1 };
         int growDir;    // куда шёл рост в последнем такте: 1 — растёт, −1 — назад, 0 — стоит
         float leadScale = 1;   // мелкое на экране растение пересобирается реже (шаг до 6 раз больше) — плавность та же
         int lastCur = -1;      // какой уровень был на экране в прошлом такте
@@ -121,7 +135,13 @@ namespace PlantForge
         const int MeasureJob = 4;   // в очереди: пересчитать размер растения
         const int MaxWaitFrames = 15;
         static bool interpolate = true;   // для сравнения в отладке: false — только пересборки
-        static MeshBuilder shared;
+        static bool morphing = true;      // для сравнения в отладке: false — старый способ (растяжение уровня)
+        static MeshBuilder shared, sharedA;
+        static BuildPlan plan;
+        static int morphBuilt, morphFailed;
+        /// <summary>Сколько раз пара форм для плавного роста собралась и сколько раз сетки не совпали (для проверки).</summary>
+        public static (int ok, int failed) MorphStats => (morphBuilt, morphFailed);
+        static readonly int MorphId = Shader.PropertyToID("_PFMorph");
         static Material defMat, defImpMat;
         static MaterialPropertyBlock mpb;
         static readonly int SelId = Shader.PropertyToID("_PFSel"), SelAmtId = Shader.PropertyToID("_PFSelAmt");
@@ -142,7 +162,7 @@ namespace PlantForge
         }
         void OnDestroy()
         {
-            for (int i = 0; i < 4; i++) if (meshes[i]) DestroyObj(meshes[i]);
+            for (int i = 0; i < 4; i++) { if (meshes[i]) DestroyObj(meshes[i]); if (spare[i]) DestroyObj(spare[i]); }
             var kids = new GameObject[4];
             for (int i = 0; i < 4; i++) kids[i] = renderers[i] ? renderers[i].gameObject : null;
 #if UNITY_EDITOR
@@ -213,6 +233,7 @@ namespace PlantForge
                     else { meshes[i] = new Mesh { name = "Plant Forge LOD" + i, hideFlags = HideFlags.DontSave }; meshes[i].MarkDynamic(); }
                 }
                 mf.sharedMesh = meshes[i];
+                filters[i] = mf;
                 mr.sharedMaterials = mats;
                 mr.shadowCastingMode = shadows;
                 mr.receiveShadows = true;
@@ -313,7 +334,7 @@ namespace PlantForge
                 BuildLod(lod, age, all ? age : Target(age, days, lead), env);
                 if (!all) break;            // по уровню за вызов, остальное догонит следующий
             }
-            for (int lod = 0; lod < 4; lod++) ApplyScale(lod, age);
+            for (int lod = 0; lod < 4; lod++) ApplyShown(lod, age);
         }
 
         /// <summary>На какой возраст собирать меш: пока растёт — чуть впереди, иначе — точно.</summary>
@@ -324,7 +345,8 @@ namespace PlantForge
         {
             double T = builtAge[lod];
             if (dirty[lod] || double.IsNaN(T)) return true;
-            if (growDir == 0) return Math.Abs(age - T) > 1e-9;                                 // рост стоит — довести точно
+            if (!double.IsNaN(pendB[lod])) return false;                                        // следующий кадр уже собран
+            if (growDir == 0) return Math.Abs(age - T) > 1e-9 || (!double.IsNaN(morphA[lod]) && age >= T);   // рост стоит — довести точно (и без второй формы)
             if (tolerance > lead * 1.5) return Math.Abs(age - T) >= tolerance;                 // невидимый уровень — реже
             return growDir > 0 ? age >= T - 0.35 * lead || age < T - 4 * lead : Math.Abs(age - T) >= lead;
         }
@@ -351,6 +373,14 @@ namespace PlantForge
                 PlantForgeBudget.Request(this, MeasureJob, (float)(sizeLag / 0.02) * (vis ? 0.5f : 0.05f) + Waited(MeasureJob) * 0.01f);
             else waitSince[MeasureJob] = -1;
             double hiddenStep = Math.Max(0.03 * days, 8 * rebuildStep * days);
+            // уровень, на который растение перейдёт в этом кадре (выросло или камера подошла), — собрать до того,
+            // как Unity его покажет: иначе при плавном переходе мелькнёт устаревшая форма
+            if (cam && (vis || InView(cam)))
+            {
+                int calc = LodForCamera(cam);
+                EnsureShown(calc, age, lead, days, env);
+                if (calc != cur) EnsureShown(cur, age, lead, days, env);
+            }
             bool switched = cur != lastCur;
             lastCur = cur;
             float onScreen = vis ? 1f + 6f * near : 0.1f;
@@ -372,7 +402,8 @@ namespace PlantForge
                 }
                 // соседние уровни (на них растение перейдёт) держим почти свежими, дальние — реже
                 bool next = Math.Abs(lod - cur) == 1;
-                double tol = lod == cur ? lead : next ? 3 * lead : hiddenStep;
+                // растущее растение переходит на подробный уровень (cur − 1) — его держим таким же свежим, как видимый
+                double tol = lod == cur || lod == cur - 1 ? lead : next ? 3 * lead : hiddenStep;
                 if (!NeedsBuild(lod, age, lead, tol)) { waitSince[lod] = -1; continue; }
                 // видимый уровень не ждёт дольше четверти секунды, даже если очередь не успевает: рост не замирает
                 if (lod == cur && vis && Waited(lod) > MaxWaitFrames) { BuildLod(lod, age, Target(age, days, lead), env); continue; }
@@ -382,7 +413,42 @@ namespace PlantForge
                 float patience = lod == cur ? (vis ? 0.05f : 0.01f) : next ? 0.01f : 0.002f;
                 PlantForgeBudget.Request(this, lod, (float)(1 + late) * weight + Waited(lod) * patience);
             }
-            for (int lod = Math.Max(0, cur - 1); lod <= Math.Min(3, cur + 1); lod++) ApplyScale(lod, age);
+            for (int lod = Math.Max(0, cur - 1); lod <= Math.Min(3, cur + 1); lod++) ApplyShown(lod, age);
+        }
+
+        /// <summary>Насколько форма уровня отстаёт от возраста age (меш с двумя формами покрывает отрезок своих возрастов).</summary>
+        double Staleness(int lod, double age)
+        {
+            double T = builtAge[lod];
+            if (dirty[lod] || double.IsNaN(T)) return double.PositiveInfinity;
+            double a = morphA[lod];
+            if (!double.IsNaN(a)) return Math.Max(0, Math.Max(age - T, a - age));
+            return Math.Abs(age - T);
+        }
+
+        // уровень, который вот-вот покажут (растение входит в кадр или переходит на другой уровень), собирается сразу —
+        // но не дольше SyncMilliseconds за кадр (хотя бы одно растение), чтобы резкий поворот камеры не давал рывка кадра
+        public static double SyncMilliseconds = 4;
+        static int syncFrame = -1;
+        static readonly Stopwatch syncWatch = new Stopwatch();
+        static readonly Plane[] frustum = new Plane[6];
+        static int frustumFrame = -1;
+        bool InView(Camera cam)
+        {
+            if (frustumFrame != Time.frameCount) { GeometryUtility.CalculateFrustumPlanes(cam, frustum); frustumFrame = Time.frameCount; }
+            var r = renderers[Mathf.Clamp(lastCur, 0, 3)];
+            var b = r ? r.bounds : new Bounds(transform.position, Vector3.one * (float)size);
+            b.Expand((float)size * 0.5f);
+            return GeometryUtility.TestPlanesAABB(frustum, b);
+        }
+        void EnsureShown(int lod, double age, double lead, double days, PlantEnv env)
+        {
+            if (Staleness(lod, age) <= 0.35 * lead || !double.IsNaN(pendB[lod]) && pendA[lod] <= age + 1e-9) return;
+            if (syncFrame != Time.frameCount) { syncFrame = Time.frameCount; syncWatch.Reset(); }
+            else if (syncWatch.Elapsed.TotalMilliseconds >= SyncMilliseconds) return;
+            syncWatch.Start();
+            BuildLod(lod, age, Target(age, days, lead), env);
+            syncWatch.Stop();
         }
 
         /// <summary>Сколько кадров задание уже ждёт в очереди.</summary>
@@ -414,7 +480,7 @@ namespace PlantForge
                 return true;
             }
             double target = Target(age, days, lead);
-            if (!dirty[job] && builtAge[job] == target) return false;
+            if (!dirty[job] && (builtAge[job] == target || !double.IsNaN(pendB[job]))) return false;
             BuildLod(job, age, target, Env());
             return true;
         }
@@ -429,19 +495,91 @@ namespace PlantForge
             if (!lodGroup) return;
             lodGroup.localReferencePoint = center;
             lodGroup.size = (float)size;
+            // с новым размером Unity может уже в этом кадре показать другой уровень — собрать его заранее
+            if (Application.isPlaying) PrebuildIncoming(age, env);
+        }
+
+        void PrebuildIncoming(double age, PlantEnv env)
+        {
+            var cam = Camera.main;
+            if (!cam || lastCur < 0 || inst == null) return;
+            int calc = LodForCamera(cam);
+            double days = Math.Max(1e-6, Days), lead = Math.Max(1e-6, rebuildStep * days) * leadScale;
+            if (calc != lastCur && InView(cam)) EnsureShown(calc, age, lead, days, env);
         }
 
         /// <summary>Видимый размер уровня в возрасте age: по прямой от того, что было видно при сборке, к размеру меша
         /// в его возрасте. Дальше своего возраста меш не тянется: если пересборка запоздала, растение ждёт её, а не угадывает.</summary>
         Vector3 ShownExtent(int lod, double age)
         {
+            if (!double.IsNaN(morphA[lod])) return Vector3.Lerp(morphExt[lod], meshExt[lod], MorphT(lod, age));
             double T = builtAge[lod], a0 = dispAge[lod];
             if (!interpolate || !(T - a0 > 1e-9)) return meshExt[lod];     // NaN не проходит сравнения
             float f = (float)Math.Max(0, Math.Min(1, (age - a0) / (T - a0)));
             return dispExt[lod] + (meshExt[lod] - dispExt[lod]) * f;
         }
 
-        /// <summary>Растянуть дочерний объект уровня под видимый размер.</summary>
+        /// <summary>Доля перехода меша уровня от формы «сейчас» к форме «на вырост» в возрасте age.
+        /// Дальше своего возраста меш не тянется: если пересборка запоздала, растение ждёт её, а не угадывает.</summary>
+        float MorphT(int lod, double age)
+        {
+            double a = morphA[lod], b = builtAge[lod];
+            return b - a > 1e-9 ? (float)Math.Max(0, Math.Min(1, (age - a) / (b - a))) : 1f;
+        }
+
+        /// <summary>Показать уровень в возрасте age: у меша с двумя формами — передать шейдеру долю перехода,
+        /// у обычного — растянуть дочерний объект под видимый размер.</summary>
+        void ApplyShown(int lod, double age)
+        {
+            var r = renderers[lod];
+            if (!r) return;
+            if (!double.IsNaN(pendB[lod]) && age >= pendA[lod] - 1e-9) SwapPending(lod);
+            if (!double.IsNaN(morphA[lod]))
+            {
+                float t = MorphT(lod, age);
+                if (t != morphShown[lod]) { SetMorph(r, t); morphShown[lod] = t; }
+                if (r.transform.localScale != Vector3.one) r.transform.localScale = Vector3.one;
+                return;
+            }
+            ApplyScale(lod, age);
+        }
+
+        /// <summary>Поставить заранее собранный ключевой кадр: он начинается с той формы, к которой пришёл прежний.</summary>
+        void SwapPending(int lod)
+        {
+            (meshes[lod], spare[lod]) = (spare[lod], meshes[lod]);
+            if (filters[lod]) filters[lod].sharedMesh = meshes[lod];
+            builtAge[lod] = pendB[lod];
+            morphA[lod] = pendMorph[lod] ? pendA[lod] : double.NaN;
+            morphExt[lod] = pendExtA[lod];
+            meshExt[lod] = pendExtB[lod];
+            tris[lod] = pendTris[lod];
+            morphShown[lod] = -1;
+            dispAge[lod] = double.NaN;
+            pendB[lod] = double.NaN;
+            Rebuilt?.Invoke();
+        }
+
+        void CancelPending(int lod)
+        {
+            if (double.IsNaN(pendB[lod])) return;
+            pendB[lod] = double.NaN;
+            if (spare[lod]) spare[lod].Clear();
+        }
+
+        static void SetMorph(MeshRenderer r, float t)
+        {
+#if UNITY_6000_3_OR_NEWER
+            r.SetShaderUserValue((uint)Mathf.RoundToInt(Mathf.Clamp01(t) * 65535f));
+#else
+            mpb ??= new MaterialPropertyBlock();
+            r.GetPropertyBlock(mpb);
+            mpb.SetFloat(MorphId, t);
+            r.SetPropertyBlock(mpb);
+#endif
+        }
+
+        /// <summary>Растянуть дочерний объект уровня под видимый размер (запасной путь для обычного меша).</summary>
         void ApplyScale(int lod, double age)
         {
             var r = renderers[lod];
@@ -466,23 +604,59 @@ namespace PlantForge
         /// <summary>Собрать уровень lod на возраст target (сейчас возраст age). Видимый размер продолжается от того, что было видно.</summary>
         void BuildLod(int lod, double age, double target, PlantEnv env)
         {
-            bool cont = interpolate && target > age + 1e-9 && !dirty[lod] && !double.IsNaN(builtAge[lod]);
+            bool grow = interpolate && target > age + 1e-9;
+            if (!meshes[lod]) Setup();
+            double T0 = builtAge[lod];
+            // ключевые кадры: следующая пара начинается с прежней цели T0 (её и видно в момент смены) и ставится, когда возраст до неё дойдёт
+            if (grow && morphing && !dirty[lod] && !double.IsNaN(T0) && T0 > age - (target - age) && T0 < target - 1e-9 && double.IsNaN(pendB[lod]))
+            {
+                var A = sharedA ??= new MeshBuilder();
+                var Bn = shared ??= new MeshBuilder();
+                plan ??= new BuildPlan();
+                var m = spare[lod];
+                if (!m) { m = spare[lod] = new Mesh { name = "Plant Forge LOD" + lod + " (next)", hideFlags = HideFlags.DontSave }; m.MarkDynamic(); }
+                bool ok = Builder.BuildMorph(inst, T0, target, lod, size, detail, env, A, Bn, plan);
+                if (ok) { PlantMesh.ApplyMorph(Bn, A, m); pendExtA[lod] = Ext(A); morphBuilt++; }
+                else { PlantMesh.Apply(Bn, m); morphFailed++; }
+                pendA[lod] = T0; pendB[lod] = target; pendMorph[lod] = ok; pendExtB[lod] = Ext(Bn); pendTris[lod] = Bn.Tris;
+                waitSince[lod] = -1;
+                cleared = false;
+                ApplyShown(lod, age);       // момент смены уже настал (пересборка запоздала) — сразу
+                return;
+            }
+            CancelPending(lod);
+            bool cont = grow && !dirty[lod] && !double.IsNaN(builtAge[lod]);
             Vector3 shown = cont ? ShownExtent(lod, age) : Vector3.zero;
             var B = shared ??= new MeshBuilder();
-            Builder.BuildMesh(inst, target, lod, size, detail, env, B);
             if (!meshes[lod]) Setup();
-            PlantMesh.Apply(B, meshes[lod]);
+            bool morph = false;
+            if (grow && morphing)
+            {
+                // две формы одной сетки: «на вырост» (target) и «сейчас» (age) — шейдер ведёт каждую вершину между ними
+                var A = sharedA ??= new MeshBuilder();
+                plan ??= new BuildPlan();
+                morph = Builder.BuildMorph(inst, age, target, lod, size, detail, env, A, B, plan);
+                if (morph) { PlantMesh.ApplyMorph(B, A, meshes[lod]); morphExt[lod] = Ext(A); morphBuilt++; }
+                else morphFailed++;
+            }
+            else Builder.BuildMesh(inst, target, lod, size, detail, env, B);
+            if (!morph) PlantMesh.Apply(B, meshes[lod]);
             tris[lod] = B.Tris;
             cleared = false;
-            meshExt[lod] = B.HasBounds ? new Vector3((float)(B.max.x - B.min.x), (float)Math.Max(0.01, B.max.y), (float)(B.max.z - B.min.z)) : Vector3.zero;
+            meshExt[lod] = Ext(B);
             builtAge[lod] = target;
+            morphA[lod] = morph ? age : double.NaN;
+            morphShown[lod] = -1;
             waitSince[lod] = -1;
-            dispAge[lod] = cont && shown.y > 0 ? age : double.NaN;
+            dispAge[lod] = !morph && cont && shown.y > 0 ? age : double.NaN;
             dispExt[lod] = shown;
             dirty[lod] = false;
-            ApplyScale(lod, age);
+            ApplyShown(lod, age);
             Rebuilt?.Invoke();
         }
+
+        static Vector3 Ext(MeshBuilder B) =>
+            B.HasBounds ? new Vector3((float)(B.max.x - B.min.x), (float)Math.Max(0.01, B.max.y), (float)(B.max.z - B.min.z)) : Vector3.zero;
 
         /// <summary>Отдельная копия меша уровня lod в текущем возрасте (для запекания).</summary>
         public Mesh BakeLod(int lod)
