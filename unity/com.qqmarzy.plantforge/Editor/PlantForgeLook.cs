@@ -94,11 +94,11 @@ namespace PlantForge.Editor
                     Set(fs, "m_Settings.Intensity", ssaoIntensity);
                     Set(fs, "m_Settings.Radius", ssaoRadius);
                     Set(fs, "m_Settings.DirectLightingStrength", ssaoDirect);
-                    // гладкое затенение без зерна: 12 выборок, синий шум, полразрешения, размытие с сохранением краёв, вдали гаснет
+                    // гладкое затенение без зерна: 12 выборок, Interleaved Gradient, полное разрешение, размытие с сохранением краёв, вдали гаснет
                     Set(fs, "m_Settings.Samples", 0);          // High — 12 выборок
-                    Set(fs, "m_Settings.AOMethod", 0);         // Blue Noise
+                    Set(fs, "m_Settings.AOMethod", 1);         // Interleaved Gradient — ровнее синего шума, без «крупы»
                     Set(fs, "m_Settings.BlurQuality", 0);      // High — bilateral
-                    Set(fs, "m_Settings.Downsample", true);     // в половинном разрешении — мягче, без зерна
+                    Set(fs, "m_Settings.Downsample", false);    // полное разрешение: в половинном шум становится блочным
                     Set(fs, "m_Settings.Falloff", 50f);
                     Set(fs, "m_Settings.Source", 1);               // глубина + нормали: у растений есть проход DepthNormals
                     fs.ApplyModifiedProperties();
