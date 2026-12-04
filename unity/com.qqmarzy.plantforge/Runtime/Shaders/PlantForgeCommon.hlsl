@@ -18,7 +18,36 @@ struct PFAttributes
     float3 flex       : TEXCOORD1;   // рычаг ветра, трепет, номер части
     float4 sh         : TEXCOORD2;   // параметры формы
     float4 sh2        : TEXCOORD3;   // ещё параметры / второй цвет
+    // плавный рост: та же вершина в возрасте «сейчас» (меш хранит форму «на вырост»)
+    float4 morph0     : TEXCOORD4;   // положение; w = 2 — данные есть
+    float4 morph1     : TEXCOORD5;   // нормаль; w — первый размер (карточка: полуширина, плод: радиус, лента: радиус)
+    float4 morph2     : TEXCOORD6;   // u, рычаг ветра, трепет; w — второй размер (карточка: полувысота, плод: высота)
 };
+
+// Доля перехода от формы «сейчас» к форме «на вырост» (0…1). Unity 6.3+: значение рендерера (16 бит),
+// батчинг SRP сохраняется; раньше — _PFMorph через MaterialPropertyBlock.
+float PFMorphT()
+{
+    uint u = asuint(unity_RenderingLayer.y);
+    return saturate(max((float)(u & 0xFFFFu) / 65535.0, _PFMorph));
+}
+
+// Плавный рост: вершина идёт по прямой от положения «сейчас» к положению «на вырост»; вместе с ней —
+// нормаль, длина дуги (кора), рычаг ветра и размеры карточек, лент и плодов. Рывков на пересборках нет.
+void PFApplyMorph(inout PFAttributes v)
+{
+    if (abs(v.morph0.w - 2.0) > 0.5) return;
+    float t = PFMorphT();
+    v.positionOS.xyz = lerp(v.morph0.xyz, v.positionOS.xyz, t);
+    float3 n = lerp(v.morph1.xyz, v.normalOS, t);
+    v.normalOS = dot(n, n) > 1e-12 ? normalize(n) : v.normalOS;
+    v.uv0.x = lerp(v.morph2.x, v.uv0.x, t);
+    v.flex.xy = lerp(v.morph2.yz, v.flex.xy, t);
+    float kind = v.uv0.z;
+    if (kind > 1.5 && kind < 2.5) { v.sh.x = lerp(v.morph1.w, v.sh.x, t); v.sh.z = lerp(v.morph2.w, v.sh.z, t); }
+    else if (kind > 2.5 && kind < 3.5) v.sh.x = lerp(v.morph1.w, v.sh.x, t);
+    else if (kind > 4.5) { v.sh.x = lerp(v.morph1.w, v.sh.x, t); v.sh.y = lerp(v.morph2.w, v.sh.y, t); }
+}
 
 struct PFVaryings
 {

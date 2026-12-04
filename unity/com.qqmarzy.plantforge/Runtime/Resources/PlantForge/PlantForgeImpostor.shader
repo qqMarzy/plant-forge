@@ -12,6 +12,7 @@ Shader "PlantForge/PlantImpostor"
         _Rim ("Свечение контура", Range(0, 1)) = 0.25
         [HideInInspector] _PFSel ("Подсветка: часть", Float) = -1
         [HideInInspector] _PFSelAmt ("Подсветка: сила", Range(0, 1)) = 0
+        [HideInInspector] _PFMorph ("Плавный рост: доля перехода", Range(0, 1)) = 0
     }
     SubShader
     {
@@ -31,6 +32,7 @@ Shader "PlantForge/PlantImpostor"
             half _Rim;
             float _PFSel;
             half _PFSelAmt;
+            float _PFMorph;
         CBUFFER_END
         float4 _PFWind;
         #include "Packages/com.qqmarzy.plantforge/Runtime/Shaders/PlantForgeCommon.hlsl"
@@ -52,6 +54,7 @@ Shader "PlantForge/PlantImpostor"
         // карточка вокруг центра плода, повёрнутая к точке зрения (с запасом на перспективу)
         ImpVaryings ImpVert(PFAttributes v, float3 viewPos, float3 viewDir, bool useDir)
         {
+            PFApplyMorph(v);
             ImpVaryings o = (ImpVaryings)0;
             float sc = PFObjectScale();
             float3 C = TransformObjectToWorld(v.positionOS.xyz);

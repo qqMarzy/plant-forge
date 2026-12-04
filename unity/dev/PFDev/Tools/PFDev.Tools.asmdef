@@ -1,8 +1,16 @@
 {
     "name": "PFDev.Tools",
     "rootNamespace": "PFDev",
-    "references": ["PlantForge.Runtime", "PlantForge.Editor", "PFDev.Harness"],
-    "includePlatforms": ["Editor"],
+    "references": [
+        "PlantForge.Runtime",
+        "PlantForge.Editor",
+        "PFDev.Harness",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": false,

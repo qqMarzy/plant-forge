@@ -45,9 +45,11 @@ half3 PFShade(float4 positionCS, float3 positionWS, float3 shadowWS, float3 N, h
     Light mainLight = GetMainLight(inputData.shadowCoord, shadowWS, shadowMask);
     half3 c = albedo * inputData.bakedGI;
     #if defined(_SCREEN_SPACE_OCCLUSION)
+        // экранное затенение на тонкой вырезанной листве крапчатое и на ветру рябит — на растении берём его на 40 %
+        // (на земле и блоках под растением оно остаётся полным: растение «сидит» в своей тени)
         AmbientOcclusionFactor ao = GetScreenSpaceAmbientOcclusion(inputData.normalizedScreenSpaceUV);
-        c *= ao.indirectAmbientOcclusion;
-        mainLight.color *= ao.directAmbientOcclusion;
+        c *= lerp(1.0h, ao.indirectAmbientOcclusion, 0.4h);
+        mainLight.color *= lerp(1.0h, ao.directAmbientOcclusion, 0.4h);
     #endif
     c += PFLight(mainLight, albedo, N, inputData.viewDirectionWS, trans, gloss);
     // мягкое свечение по контуру от неба: силуэт читается и на тёмном фоне
