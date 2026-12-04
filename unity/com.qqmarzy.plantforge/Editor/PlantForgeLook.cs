@@ -1,9 +1,11 @@
 // ============================================================================
-//  Plant Forge · «яркая уютная» графика для сцены одной командой:
-//  тёплое солнце с мягкими тенями, светлое небо, мягкий свет из окружения,
-//  лёгкая дымка вдали, цветокоррекция (тепло, сочность, мягкие тени без
-//  черноты), лёгкое свечение и виньетка, сглаживание MSAA для краёв листьев,
-//  мягкое затенение SSAO. Всё — обычными средствами URP, всё можно крутить.
+//  Plant Forge · графика для сцены одной командой. Два пресета:
+//  • «Серый демо-стенд» — как демо-сцены движков: тёмный пол с сеткой и
+//    крестиками, светлые серые блоки, тёмная туманная «пустота» вокруг,
+//    низкое тёплое солнце с длинными мягкими тенями и сильное холодное
+//    заполнение, SSAO, нейтральный тонмаппинг, виньетка. Цветные — только растения.
+//  • «Яркий уютный день» — тёплое солнце, светлое небо, сочные цвета.
+//  Всё — обычными средствами URP, всё можно крутить.
 // ============================================================================
 using System.Collections.Generic;
 using UnityEditor;
@@ -19,6 +21,15 @@ namespace PlantForge.Editor
         public const string Folder = "Assets/Plant Forge/Look";
         const string VolumeName = "Свет и цвет (Plant Forge)";
 
+        [MenuItem("Tools/Plant Forge/Серый демо-стенд для сцены", priority = 99)]
+        static void MenuDemo()
+        {
+            if (!EditorUtility.DisplayDialog("Plant Forge — серый демо-стенд",
+                "Будут настроены:\n• свет, фон-«пустота», туман и камеры в открытой сцене;\n• общий Volume с постобработкой и материалы сетки (Assets/Plant Forge/Look);\n" +
+                "• настройки URP проекта: MSAA 4x, цветокоррекция в HDR, тени 4096, SSAO.\n\nМатериалы «Сетка — пол» и «Сетка — блоки» можно сразу класть на свои кубы и пол: сетка считается по миру, клетки одинаковые при любом размере.", "Настроить", "Отмена")) return;
+            Debug.Log("Plant Forge: " + ApplyDemo());
+        }
+
         [MenuItem("Tools/Plant Forge/Яркая уютная графика для сцены", priority = 100)]
         static void Menu()
         {
@@ -28,19 +39,31 @@ namespace PlantForge.Editor
             Debug.Log("Plant Forge: " + Apply());
         }
 
-        /// <summary>Настроить проект и открытую сцену. Возвращает отчёт.</summary>
+        /// <summary>«Яркий уютный день» для проекта и открытой сцены. Возвращает отчёт.</summary>
         public static string Apply()
         {
             var log = new List<string>();
-            Pipeline(log);
+            Pipeline(log, 0.55f, 0.35f, 0.2f);
             var profile = Profile(log);
             Scene(profile, log);
             AssetDatabase.SaveAssets();
             return string.Join("; ", log);
         }
 
+        /// <summary>«Серый демо-стенд» для проекта и открытой сцены. Возвращает отчёт.</summary>
+        public static string ApplyDemo()
+        {
+            var log = new List<string>();
+            Pipeline(log, Demo.SsaoIntensity, Demo.SsaoRadius, Demo.SsaoDirect);
+            var profile = DemoProfile(log);
+            DemoScene(profile, log);
+            GridFloor(false); GridFloor(true); GridBlock(false); GridBlock(true); GridDark();
+            AssetDatabase.SaveAssets();
+            return string.Join("; ", log);
+        }
+
         // ---------- URP: сглаживание, цвет, тени, SSAO ----------
-        static void Pipeline(List<string> log)
+        static void Pipeline(List<string> log, float ssaoIntensity, float ssaoRadius, float ssaoDirect)
         {
             var rp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             if (!rp) { log.Add("URP не активен — настройки конвейера пропущены"); return; }
@@ -68,9 +91,9 @@ namespace PlantForge.Editor
                 {
                     if (!f || f.GetType().Name != "ScreenSpaceAmbientOcclusion") continue;
                     var fs = new SerializedObject(f);
-                    Set(fs, "m_Settings.Intensity", 0.55f);
-                    Set(fs, "m_Settings.Radius", 0.35f);
-                    Set(fs, "m_Settings.DirectLightingStrength", 0.2f);
+                    Set(fs, "m_Settings.Intensity", ssaoIntensity);
+                    Set(fs, "m_Settings.Radius", ssaoRadius);
+                    Set(fs, "m_Settings.DirectLightingStrength", ssaoDirect);
                     Set(fs, "m_Settings.Source", 1);               // глубина + нормали: у растений есть проход DepthNormals
                     fs.ApplyModifiedProperties();
                     f.SetActive(true);
@@ -79,7 +102,7 @@ namespace PlantForge.Editor
                     ssao = true;
                 }
             }
-            log.Add(ssao ? "SSAO мягче" : "SSAO не найден: добавьте Screen Space Ambient Occlusion в Renderer, чтобы растения сидели в своих тенях");
+            log.Add(ssao ? $"SSAO {ssaoIntensity:0.##}/{ssaoRadius:0.##} м" : "SSAO не найден: добавьте Screen Space Ambient Occlusion в Renderer, чтобы растения сидели в своих тенях");
         }
 
         static void Set(SerializedObject so, string path, object v)
@@ -241,6 +264,206 @@ namespace PlantForge.Editor
             m.SetColor("_SkyTint", new Color(0.52f, 0.57f, 0.64f));
             m.SetColor("_GroundColor", new Color(0.56f, 0.5f, 0.42f));
             m.SetFloat("_Exposure", 1.3f);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        // =====================================================================
+        //  Серый демо-стенд
+        // =====================================================================
+
+        /// <summary>Числа пресета (подобраны по образцу). Цвета — в sRGB, как в инспекторе.</summary>
+        public static class Demo
+        {
+            public static Color Floor = new Color(0.335f, 0.335f, 0.343f);
+            public static Color FloorMinor = new Color(0.375f, 0.375f, 0.385f, 1f);
+            public static Color FloorMajor = new Color(0.52f, 0.52f, 0.53f, 1f);
+            public static Color FloorCross = new Color(0.62f, 0.62f, 0.63f, 1f);
+            public static Color Block = new Color(0.56f, 0.56f, 0.57f);
+            public static Color BlockMinor = new Color(0.52f, 0.52f, 0.535f, 0.7f);
+            public static Color BlockMajor = new Color(0.49f, 0.49f, 0.505f, 0.85f);
+            public static Color Dark = new Color(0.14f, 0.14f, 0.15f);
+            public static Color SkyTop = new Color(0.32f, 0.32f, 0.345f);
+            public static Color Horizon = new Color(0.345f, 0.349f, 0.38f);
+            public static Color SkyBottom = new Color(0.31f, 0.31f, 0.33f);
+            public static float FogDensity = 0.032f;
+            public static Color SunColor = new Color(1f, 0.87f, 0.78f);
+            public static float SunIntensity = 1.2f;
+            public static Vector3 SunEuler = new Vector3(22f, 110f, 0f);
+            public static Color AmbientSky = new Color(0.84f, 0.86f, 0.92f);
+            public static Color AmbientEquator = new Color(0.56f, 0.58f, 0.64f);
+            public static Color AmbientGround = new Color(0.36f, 0.36f, 0.38f);
+            public static float Exposure = 0f;
+            public static float Contrast = 0f;
+            public static float Saturation = 8f;
+            public static float Vignette = 0.3f;
+            public static float Bloom = 0.1f;
+            public static float SsaoIntensity = 0.9f, SsaoRadius = 0.5f, SsaoDirect = 0.3f;
+        }
+
+        static VolumeProfile DemoProfile(List<string> log)
+        {
+            PlantBaker.EnsureFolder(Folder);
+            string path = Folder + "/Серый демо-стенд.asset";
+            var p = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (!p)
+            {
+                p = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(p, path);
+            }
+            // нейтральный тонмаппинг: мягко сжимает света и не давит тени в черноту
+            Get<Tonemapping>(p).mode.Override(TonemappingMode.Neutral);
+            var ca = Get<ColorAdjustments>(p);
+            ca.postExposure.Override(Demo.Exposure);
+            ca.contrast.Override(Demo.Contrast);
+            ca.saturation.Override(Demo.Saturation);
+            ca.colorFilter.Override(Color.white);
+            var bloom = Get<Bloom>(p);
+            bloom.threshold.Override(1f);
+            bloom.intensity.Override(Demo.Bloom);
+            bloom.scatter.Override(0.6f);
+            bloom.tint.Override(Color.white);
+            var vig = Get<Vignette>(p);
+            vig.color.Override(Color.black);
+            vig.center.Override(new Vector2(0.5f, 0.5f));
+            vig.intensity.Override(Demo.Vignette);
+            vig.smoothness.Override(0.45f);
+            vig.rounded.Override(false);
+            EditorUtility.SetDirty(p);
+            log.Add("профиль «Серый демо-стенд»");
+            return p;
+        }
+
+        static void DemoScene(VolumeProfile profile, List<string> log)
+        {
+            var scene = EditorSceneManager.GetActiveScene();
+            var roots = scene.GetRootGameObjects();
+            var vol = FindVolume(roots);
+            Undo.RecordObject(vol, "Plant Forge: графика");
+            vol.isGlobal = true;
+            vol.priority = 10;
+            vol.weight = 1;
+            vol.sharedProfile = profile;
+
+            var sun = FindSun(roots);
+            Undo.RecordObject(sun, "Plant Forge: графика");
+            Undo.RecordObject(sun.transform, "Plant Forge: графика");
+            sun.useColorTemperature = false;
+            sun.color = Demo.SunColor;                     // чуть тёплое солнце, тени — холодные от «неба»
+            sun.intensity = Demo.SunIntensity;
+            sun.transform.rotation = Quaternion.Euler(Demo.SunEuler);
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 1f;
+            RenderSettings.sun = sun;
+
+            // фон-«пустота» с горизонтом цвета дымки: пол уходит в фон без шва
+            RenderSettings.skybox = BackdropMaterial();
+            // сильное мягкое заполнение — тени светлые и чуть голубоватые, как под облачным небом
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = Demo.AmbientSky;
+            RenderSettings.ambientEquatorColor = Demo.AmbientEquator;
+            RenderSettings.ambientGroundColor = Demo.AmbientGround;
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Skybox;
+            RenderSettings.reflectionIntensity = 1f;
+            // туман: рядом чисто, к 40–60 м всё растворяется в сером
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = Demo.Horizon;
+            RenderSettings.fogDensity = Demo.FogDensity;
+            DynamicGI.UpdateEnvironment();
+
+            int cams = 0;
+            foreach (var r in roots)
+                foreach (var cam in r.GetComponentsInChildren<Camera>(true))
+                {
+                    Undo.RecordObject(cam, "Plant Forge: графика");
+                    cam.clearFlags = CameraClearFlags.Skybox;
+                    cam.allowHDR = true;
+                    cam.allowMSAA = true;
+                    var data = cam.GetUniversalAdditionalCameraData();
+                    if (data)
+                    {
+                        Undo.RecordObject(data, "Plant Forge: графика");
+                        data.renderPostProcessing = true;
+                        data.renderShadows = true;
+                        data.dithering = true;                  // без полос на тёмном градиенте фона
+                    }
+                    cams++;
+                }
+            EditorSceneManager.MarkSceneDirty(scene);
+            log.Add($"сцена «{scene.name}»: солнце, фон, заполнение, туман, камер {cams}");
+        }
+
+        static Volume FindVolume(GameObject[] roots)
+        {
+            foreach (var r in roots)
+                foreach (var v in r.GetComponentsInChildren<Volume>(true))
+                    if (v.gameObject.name == VolumeName) return v;
+            var go = new GameObject(VolumeName);
+            Undo.RegisterCreatedObjectUndo(go, "Plant Forge: графика");
+            return go.AddComponent<Volume>();
+        }
+
+        static Light FindSun(GameObject[] roots)
+        {
+            Light sun = RenderSettings.sun;
+            if (!sun)
+                foreach (var r in roots)
+                    foreach (var l in r.GetComponentsInChildren<Light>(true))
+                        if (!sun && l.type == LightType.Directional) sun = l;
+            if (!sun)
+            {
+                var go = new GameObject("Солнце");
+                Undo.RegisterCreatedObjectUndo(go, "Plant Forge: графика");
+                sun = go.AddComponent<Light>();
+                sun.type = LightType.Directional;
+            }
+            return sun;
+        }
+
+        static Material BackdropMaterial()
+        {
+            PlantBaker.EnsureFolder(Folder);
+            string path = Folder + "/Фон-пустота.mat";
+            var sh = Shader.Find("PlantForge/Backdrop");
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!m) { m = new Material(sh); AssetDatabase.CreateAsset(m, path); }
+            else if (m.shader != sh) m.shader = sh;
+            m.SetColor("_TopColor", Demo.SkyTop);
+            m.SetColor("_HorizonColor", Demo.Horizon);
+            m.SetColor("_BottomColor", Demo.SkyBottom);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        /// <summary>Тёмный пол с сеткой: клетки 25 см, толстые линии через метр, крестики через 2 м.
+        /// objectSpace — сетка по осям объекта (для наклонённых и повёрнутых, например далёких стен).</summary>
+        public static Material GridFloor(bool objectSpace = false) =>
+            GridMaterial(objectSpace ? "Сетка — пол (по объекту)" : "Сетка — пол", Demo.Floor, Demo.FloorMinor, Demo.FloorMajor, Demo.FloorCross, 0.32f, objectSpace);
+
+        /// <summary>Светлые серые блоки с тонкой сеткой. objectSpace — сетка по осям объекта (для наклонённых).</summary>
+        public static Material GridBlock(bool objectSpace) =>
+            GridMaterial(objectSpace ? "Сетка — блоки (по объекту)" : "Сетка — блоки", Demo.Block, Demo.BlockMinor, Demo.BlockMajor, new Color(1, 1, 1, 0), 0.28f, objectSpace);
+
+        /// <summary>Тёмные детали без сетки (кронштейны, перекладины).</summary>
+        public static Material GridDark() =>
+            GridMaterial("Тёмные детали", Demo.Dark, Color.clear, Color.clear, Color.clear, 0.3f, false);
+
+        static Material GridMaterial(string name, Color baseColor, Color minor, Color major, Color cross, float smoothness, bool objectSpace)
+        {
+            PlantBaker.EnsureFolder(Folder);
+            string path = $"{Folder}/{name}.mat";
+            var sh = Shader.Find("PlantForge/Grid");
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!m) { m = new Material(sh); AssetDatabase.CreateAsset(m, path); }
+            else if (m.shader != sh) m.shader = sh;
+            m.SetColor("_BaseColor", baseColor);
+            m.SetColor("_MinorColor", minor);
+            m.SetColor("_MajorColor", major);
+            m.SetColor("_CrossColor", cross);
+            m.SetFloat("_Smoothness", smoothness);
+            m.SetFloat("_ObjectSpace", objectSpace ? 1f : 0f);
+            m.enableInstancing = true;
             EditorUtility.SetDirty(m);
             return m;
         }
