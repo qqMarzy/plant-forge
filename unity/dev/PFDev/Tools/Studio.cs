@@ -61,7 +61,16 @@ namespace PFDev
 
         static void Ensure()
         {
-            if (EditorSceneManager.GetActiveScene().path != ScenePath) EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            if (EditorSceneManager.GetActiveScene().path != ScenePath)
+            {
+                // не закрывать чужую работу: сцену с несохранёнными изменениями стенд не подменяет
+                for (int i = 0; i < EditorSceneManager.sceneCount; i++)
+                {
+                    var sc = EditorSceneManager.GetSceneAt(i);
+                    if (sc.isDirty) throw new InvalidOperationException($"в сцене «{(sc.path == "" ? sc.name : sc.path)}» несохранённые изменения — сохраните её, потом снимайте");
+                }
+                EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            }
             if (frames == null)
                 frames = File.Exists(FramesPath) ? JsonUtility.FromJson<Frames>(File.ReadAllText(FramesPath)) : new Frames();
         }
@@ -322,6 +331,22 @@ namespace PFDev
             catch (Exception e) { log.Add("ERROR " + e); }
             finally { Cleanup(); }
             return id + " [" + tag + "]\n  " + string.Join("\n  ", log);
+        }
+
+        /// <summary>Много зёрен: rows рядов по 8 взрослых растений (зёрна 101, 102, …) — узнаётся ли вид у любого зерна.
+        /// invoke PFDev.Studio Many succulent after 3</summary>
+        public static string Many(string id, string tag, int rows)
+        {
+            Ensure();
+            var log = new List<string>();
+            try
+            {
+                for (int r = 0; r < rows; r++)
+                    log.Add(Row(id, tag, "many" + r, Enumerable.Range(101 + r * 8, 8).Select(s => (1.0, s)).ToList(), 180 - 10, 9));
+            }
+            catch (Exception e) { log.Add("ERROR " + e); }
+            finally { Cleanup(); }
+            return id + " [" + tag + "] many\n  " + string.Join("\n  ", log);
         }
 
         public static string All(string tag) => string.Join("\n", new[] { "succulent", "daisy", "tomato" }.Select(id => Set(id, tag)));
