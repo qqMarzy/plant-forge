@@ -45,6 +45,20 @@ namespace PlantForge
 
     public static class Builder
     {
+        /// <summary>Версия генератора формы. Одинаковые вид, зерно и возраст дают одинаковый меш при одной версии;
+        /// растёт, когда меняется то, как собирается форма (тогда сохранённые растения могут выглядеть иначе).</summary>
+        public const int GeneratorVersion = 5;
+
+        /// <summary>Возраст, в котором меряется размер растения (от размера зависят выбор уровня и детализация меша):
+        /// возраст, округлённый вверх до шага в 2 % основного периода роста. Так размер — функция возраста, а не
+        /// истории роста: выросло ли растение постепенно или восстановлено сразу, меш тот же.</summary>
+        public static double SizeAge(double age, double days)
+        {
+            if (!(days > 0)) return age;
+            double step = 0.02 * days;
+            return Math.Min(days, Math.Ceiling(age / step - 1e-9) * step);
+        }
+
         /// <summary>Уровни детализации: px — высота растения на экране (1080 строк), screen — порог LODGroup.</summary>
         public static readonly LodLevel[] LODS =
         {

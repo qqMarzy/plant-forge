@@ -274,6 +274,16 @@ namespace PFDev
             return $"garden: {count} plants, controller {(fpc != null ? "ok" : "MISSING")}; {look}";
         }
 
+        /// <summary>Открыть сад, если в текущей сцене нет несохранённых изменений (иначе ничего не трогать).</summary>
+        public static string Open()
+        {
+            var s = EditorSceneManager.GetActiveScene();
+            if (s.path == ScenePath) return "already open";
+            if (s.isDirty) return $"not opened: '{s.path}' has unsaved changes";
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            return "opened " + ScenePath + " (was '" + s.path + "')";
+        }
+
         /// <summary>Достроить все растения сцены сразу (после перезагрузки скриптов они дособираются постепенно).</summary>
         public static string Ready()
         {
