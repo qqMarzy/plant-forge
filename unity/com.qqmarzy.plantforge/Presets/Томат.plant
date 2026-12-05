@@ -8,20 +8,20 @@
     "type": "axis",
     "name": "Стебель",
     "params": {
-      "length": 1.292,
-      "internodes": 11,
+      "length": 1.18,
+      "internodes": 12,
       "spacing": 0.15,
-      "thickness": 0.016,
+      "thickness": 0.0135,
       "tip": 0.45,
       "flare": 0.25,
       "swell": 0.22,
       "cap": 0.3,
       "curvature": {
-        "v": 16,
-        "var": 0.05
+        "v": 14,
+        "var": 0.1
       },
       "gravity": 0.2,
-      "wobble": 7,
+      "wobble": 8,
       "nod": 16,
       "sag": 0.3,
       "delay": 0,
@@ -101,9 +101,9 @@
               ]
             ]
           },
-          "internodes": 4,
+          "internodes": 5,
           "spacing": 0,
-          "thickness": 0.0065,
+          "thickness": 0.0042,
           "tip": 0.5,
           "swell": 0,
           "cap": 0.3,
@@ -128,8 +128,8 @@
             "name": "Листочки",
             "params": {
               "attach": "nodes",
-              "from": 0.2,
-              "to": 0.8,
+              "from": 0.14,
+              "to": 0.86,
               "perNode": 2,
               "randomTurn": false,
               "phase": 90,
@@ -139,12 +139,12 @@
                 "var": 0.08
               },
               "length": {
-                "v": 0.13,
+                "v": 0.11,
                 "var": 0.15,
                 "curve": [
                   [
                     0,
-                    0.75
+                    0.72
                   ],
                   [
                     1,
@@ -152,31 +152,77 @@
                   ]
                 ]
               },
-              "width": 0.42,
+              "width": 0.28,
               "widest": 0.38,
-              "pointy": 0.6,
-              "petiole": 0.12,
+              "pointy": 0.66,
+              "petiole": 0.08,
               "petioleWidth": 0.0022,
               "thickness": 0.03,
               "fold": 0.16,
               "droop": {
-                "v": 26,
-                "var": 0.15
+                "v": 32,
+                "var": 0.18
               },
-              "curl": 0.06,
+              "curl": 0.08,
               "wave": 0.25,
-              "twist": 10,
-              "teeth": 7,
-              "teethDepth": 0.2,
-              "lobes": 2,
-              "lobeDepth": 0.16,
+              "teeth": 10,
+              "teethDepth": 0.16,
+              "lobes": 3,
+              "lobeDepth": 0.12,
               "veins": 0.65,
               "delay": 0.15,
               "duration": 1.4,
+              "irregular": 0.55,
+              "color": "#4c6a39",
+              "colorLight": "#8ea468",
+              "colorYoung": "#7f9e52",
+              "sway": 0.8
+            },
+            "children": []
+          },
+          {
+            "id": "to-small-2m-l",
+            "type": "leaf",
+            "name": "Мелкие листочки",
+            "params": {
+              "attach": "along",
+              "from": 0.15,
+              "to": 0.85,
+              "count": 4,
+              "randomTurn": false,
+              "phase": 90,
+              "turn": 180,
+              "stagger": 0,
+              "angle": {
+                "v": 68,
+                "var": 0.1
+              },
+              "length": {
+                "v": 0.036,
+                "var": 0.25
+              },
+              "width": 0.3,
+              "widest": 0.4,
+              "pointy": 0.6,
+              "petiole": 0.1,
+              "petioleWidth": 0.0012,
+              "thickness": 0.03,
+              "fold": 0.15,
+              "droop": {
+                "v": 25,
+                "var": 0.2
+              },
+              "curl": 0.05,
+              "wave": 0.2,
+              "teeth": 5,
+              "teethDepth": 0.15,
+              "veins": 0.5,
+              "delay": 0.3,
+              "duration": 1.2,
               "irregular": 0.6,
-              "color": "#5d7542",
-              "colorLight": "#93a86a",
-              "colorYoung": "#8ba35a",
+              "color": "#4c6a39",
+              "colorLight": "#8ea468",
+              "colorYoung": "#7f9e52",
               "sway": 0.8
             },
             "children": []
@@ -189,8 +235,8 @@
               "attach": "tip",
               "count": 1,
               "angle": 0,
-              "length": 0.13,
-              "width": 0.4,
+              "length": 0.105,
+              "width": 0.3,
               "widest": 0.4,
               "pointy": 0.6,
               "petiole": 0.14,
@@ -199,16 +245,16 @@
               "droop": 30,
               "curl": 0.05,
               "wave": 0.25,
-              "teeth": 8,
-              "teethDepth": 0.2,
-              "lobes": 2,
-              "lobeDepth": 0.18,
+              "teeth": 10,
+              "teethDepth": 0.16,
+              "lobes": 3,
+              "lobeDepth": 0.14,
               "veins": 0.65,
               "delay": 0.2,
               "duration": 1.4,
               "irregular": 0.5,
-              "color": "#5d7542",
-              "colorLight": "#93a86a",
+              "color": "#4c6a39",
+              "colorLight": "#8ea468",
               "sway": 0.8
             },
             "children": []
@@ -224,14 +270,14 @@
           "from": 0.3,
           "to": 0.92,
           "perNode": 1,
-          "skip": 0.45,
+          "skip": 0.3,
           "turn": 140,
           "angle": {
             "v": 72,
             "var": 0.06
           },
-          "length": 0.14,
-          "internodes": 4,
+          "length": 0.17,
+          "internodes": 5,
           "spacing": 0,
           "thickness": 0.005,
           "tip": 0.6,
@@ -240,7 +286,7 @@
           "curvature": 30,
           "gravity": -0.15,
           "sag": 0.9,
-          "wobble": 8,
+          "wobble": 14,
           "nod": 10,
           "delay": 0.6,
           "duration": 1.2,
@@ -265,24 +311,24 @@
                 "var": 0.06
               },
               "stagger": 0.5,
-              "size": 0.013,
-              "petals": 5,
+              "size": 0.012,
+              "petals": 6,
               "layers": 1,
-              "width": 0.17,
+              "width": 0.14,
               "widest": 0.42,
               "round": 0.1,
               "open": {
-                "v": 118,
+                "v": 125,
                 "var": 0.04
               },
               "cup": 0.05,
-              "curl": -12,
+              "curl": -20,
               "ruffle": 0.1,
               "center": 0.003,
-              "centerHeight": 2,
+              "centerHeight": 2.5,
               "sepals": 5,
-              "sepalSize": 0.95,
-              "stalk": 0.014,
+              "sepalSize": 0.6,
+              "stalk": 0.018,
               "delay": 0.2,
               "bud": 1,
               "bloom": 0.9,
@@ -304,27 +350,40 @@
                 "params": {
                   "attach": "center",
                   "size": {
-                    "v": 0.03,
-                    "var": 0.15
+                    "v": 0.021,
+                    "var": 0.2,
+                    "curve": [
+                      [
+                        0,
+                        1.12
+                      ],
+                      [
+                        1,
+                        0.72
+                      ]
+                    ]
                   },
-                  "elong": 0.86,
+                  "elong": 0.88,
                   "lobes": 5,
-                  "lobeDepth": 0.06,
+                  "lobeDepth": 0.02,
                   "point": 0,
-                  "dent": 0.4,
-                  "stalk": 0.004,
+                  "dent": 0.3,
+                  "stalk": 0.006,
                   "hang": 0.9,
-                  "calyx": 0,
-                  "gloss": 0.6,
+                  "calyx": 5,
+                  "gloss": 0.5,
                   "delay": 0.2,
                   "duration": 3.2,
-                  "ripenDelay": 3.4,
-                  "ripen": 2.4,
-                  "unripe": "#7fa04e",
-                  "ripe": "#d8442c",
+                  "ripenDelay": 4.0,
+                  "ripen": 3.0,
+                  "unripe": "#6f9a45",
+                  "ripe": "#cf3a26",
                   "stalkColor": "#6e8a46",
                   "irregular": 0.5,
-                  "sway": 0.2
+                  "sway": 0.2,
+                  "calyxSize": 0.55,
+                  "turn": 0.8,
+                  "turnColor": "#e39a38"
                 },
                 "children": []
               }
@@ -398,9 +457,9 @@
                   ]
                 ]
               },
-              "internodes": 4,
+              "internodes": 5,
               "spacing": 0,
-              "thickness": 0.0065,
+              "thickness": 0.0042,
               "tip": 0.5,
               "swell": 0,
               "cap": 0.3,
@@ -425,8 +484,8 @@
                 "name": "Листочки",
                 "params": {
                   "attach": "nodes",
-                  "from": 0.2,
-                  "to": 0.8,
+                  "from": 0.14,
+                  "to": 0.86,
                   "perNode": 2,
                   "randomTurn": false,
                   "phase": 90,
@@ -436,12 +495,12 @@
                     "var": 0.08
                   },
                   "length": {
-                    "v": 0.13,
+                    "v": 0.11,
                     "var": 0.15,
                     "curve": [
                       [
                         0,
-                        0.75
+                        0.72
                       ],
                       [
                         1,
@@ -449,31 +508,77 @@
                       ]
                     ]
                   },
-                  "width": 0.42,
+                  "width": 0.28,
                   "widest": 0.38,
-                  "pointy": 0.6,
-                  "petiole": 0.12,
+                  "pointy": 0.66,
+                  "petiole": 0.08,
                   "petioleWidth": 0.0022,
                   "thickness": 0.03,
                   "fold": 0.16,
                   "droop": {
-                    "v": 26,
-                    "var": 0.15
+                    "v": 32,
+                    "var": 0.18
                   },
-                  "curl": 0.06,
+                  "curl": 0.08,
                   "wave": 0.25,
-                  "twist": 10,
-                  "teeth": 7,
-                  "teethDepth": 0.2,
-                  "lobes": 2,
-                  "lobeDepth": 0.16,
+                  "teeth": 10,
+                  "teethDepth": 0.16,
+                  "lobes": 3,
+                  "lobeDepth": 0.12,
                   "veins": 0.65,
                   "delay": 0.15,
                   "duration": 1.4,
+                  "irregular": 0.55,
+                  "color": "#4c6a39",
+                  "colorLight": "#8ea468",
+                  "colorYoung": "#7f9e52",
+                  "sway": 0.8
+                },
+                "children": []
+              },
+              {
+                "id": "to-small-2-sl",
+                "type": "leaf",
+                "name": "Мелкие листочки",
+                "params": {
+                  "attach": "along",
+                  "from": 0.15,
+                  "to": 0.85,
+                  "count": 4,
+                  "randomTurn": false,
+                  "phase": 90,
+                  "turn": 180,
+                  "stagger": 0,
+                  "angle": {
+                    "v": 68,
+                    "var": 0.1
+                  },
+                  "length": {
+                    "v": 0.036,
+                    "var": 0.25
+                  },
+                  "width": 0.3,
+                  "widest": 0.4,
+                  "pointy": 0.6,
+                  "petiole": 0.1,
+                  "petioleWidth": 0.0012,
+                  "thickness": 0.03,
+                  "fold": 0.15,
+                  "droop": {
+                    "v": 25,
+                    "var": 0.2
+                  },
+                  "curl": 0.05,
+                  "wave": 0.2,
+                  "teeth": 5,
+                  "teethDepth": 0.15,
+                  "veins": 0.5,
+                  "delay": 0.3,
+                  "duration": 1.2,
                   "irregular": 0.6,
-                  "color": "#5d7542",
-                  "colorLight": "#93a86a",
-                  "colorYoung": "#8ba35a",
+                  "color": "#4c6a39",
+                  "colorLight": "#8ea468",
+                  "colorYoung": "#7f9e52",
                   "sway": 0.8
                 },
                 "children": []
@@ -486,8 +591,8 @@
                   "attach": "tip",
                   "count": 1,
                   "angle": 0,
-                  "length": 0.13,
-                  "width": 0.4,
+                  "length": 0.105,
+                  "width": 0.3,
                   "widest": 0.4,
                   "pointy": 0.6,
                   "petiole": 0.14,
@@ -496,16 +601,16 @@
                   "droop": 30,
                   "curl": 0.05,
                   "wave": 0.25,
-                  "teeth": 8,
-                  "teethDepth": 0.2,
-                  "lobes": 2,
-                  "lobeDepth": 0.18,
+                  "teeth": 10,
+                  "teethDepth": 0.16,
+                  "lobes": 3,
+                  "lobeDepth": 0.14,
                   "veins": 0.65,
                   "delay": 0.2,
                   "duration": 1.4,
                   "irregular": 0.5,
-                  "color": "#5d7542",
-                  "colorLight": "#93a86a",
+                  "color": "#4c6a39",
+                  "colorLight": "#8ea468",
                   "sway": 0.8
                 },
                 "children": []
@@ -521,14 +626,14 @@
               "from": 0.3,
               "to": 0.92,
               "perNode": 1,
-              "skip": 0.45,
+              "skip": 0.3,
               "turn": 140,
               "angle": {
                 "v": 72,
                 "var": 0.06
               },
-              "length": 0.14,
-              "internodes": 4,
+              "length": 0.17,
+              "internodes": 5,
               "spacing": 0,
               "thickness": 0.005,
               "tip": 0.6,
@@ -537,7 +642,7 @@
               "curvature": 30,
               "gravity": -0.15,
               "sag": 0.9,
-              "wobble": 8,
+              "wobble": 14,
               "nod": 10,
               "delay": 0.6,
               "duration": 1.2,
@@ -562,24 +667,24 @@
                     "var": 0.06
                   },
                   "stagger": 0.5,
-                  "size": 0.013,
-                  "petals": 5,
+                  "size": 0.012,
+                  "petals": 6,
                   "layers": 1,
-                  "width": 0.17,
+                  "width": 0.14,
                   "widest": 0.42,
                   "round": 0.1,
                   "open": {
-                    "v": 118,
+                    "v": 125,
                     "var": 0.04
                   },
                   "cup": 0.05,
-                  "curl": -12,
+                  "curl": -20,
                   "ruffle": 0.1,
                   "center": 0.003,
-                  "centerHeight": 2,
+                  "centerHeight": 2.5,
                   "sepals": 5,
-                  "sepalSize": 0.95,
-                  "stalk": 0.014,
+                  "sepalSize": 0.6,
+                  "stalk": 0.018,
                   "delay": 0.2,
                   "bud": 1,
                   "bloom": 0.9,
@@ -601,27 +706,40 @@
                     "params": {
                       "attach": "center",
                       "size": {
-                        "v": 0.03,
-                        "var": 0.15
+                        "v": 0.021,
+                        "var": 0.2,
+                        "curve": [
+                          [
+                            0,
+                            1.12
+                          ],
+                          [
+                            1,
+                            0.72
+                          ]
+                        ]
                       },
-                      "elong": 0.86,
+                      "elong": 0.88,
                       "lobes": 5,
-                      "lobeDepth": 0.06,
+                      "lobeDepth": 0.02,
                       "point": 0,
-                      "dent": 0.4,
-                      "stalk": 0.004,
+                      "dent": 0.3,
+                      "stalk": 0.006,
                       "hang": 0.9,
-                      "calyx": 0,
-                      "gloss": 0.6,
+                      "calyx": 5,
+                      "gloss": 0.5,
                       "delay": 0.2,
                       "duration": 3.2,
-                      "ripenDelay": 3.4,
-                      "ripen": 2.4,
-                      "unripe": "#7fa04e",
-                      "ripe": "#d8442c",
+                      "ripenDelay": 4.0,
+                      "ripen": 3.0,
+                      "unripe": "#6f9a45",
+                      "ripe": "#cf3a26",
                       "stalkColor": "#6e8a46",
                       "irregular": 0.5,
-                      "sway": 0.2
+                      "sway": 0.2,
+                      "calyxSize": 0.55,
+                      "turn": 0.8,
+                      "turnColor": "#e39a38"
                     },
                     "children": []
                   }
