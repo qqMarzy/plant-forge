@@ -117,6 +117,42 @@ namespace PFDev
             return string.Join("\n", log);
         }
 
+        // Разброс по зёрнам: взрослое растение у зёрен 1…count — высота, ширина, органы, цветки и плоды, треугольники LOD0.
+        // Медиана и крайние значения; «выбросы» — зёрна, у которых высота или ширина дальше ±40 % от медианы.
+        //   invoke PFDev.Bench Seeds tomato 100
+        public static string Seeds(string id, int count)
+        {
+            var sp = Shots.Find(id);
+            if (!sp) return "no species " + id;
+            var h = new List<double>(); var w = new List<double>(); var org = new List<double>(); var fl = new List<double>();
+            var fr = new List<double>(); var tri = new List<double>(); var seeds = new List<int>();
+            for (int seed = 1; seed <= count; seed++)
+            {
+                var inst = Compiler.Compile(sp.Species, seed);
+                var b = Builder.MeasurePlant(inst, inst.days, null);
+                double size = Builder.PlantSize(b);
+                h.Add(b.max.y); w.Add(Math.Max(b.max.x - b.min.x, b.max.z - b.min.z)); org.Add(inst.organs);
+                var dev = Development.Census(inst, inst.days);
+                fl.Add(dev.flowers + dev.withered); fr.Add(dev.fruits);
+                tri.Add(Builder.BuildMesh(inst, inst.days, 0, size, 1, null).Tris);
+                seeds.Add(seed);
+            }
+            string Stat(string name, List<double> xs, string f)
+            {
+                var a = xs.OrderBy(x => x).ToList();
+                double P(double q) => a[(int)Math.Round(q * (a.Count - 1))];
+                return $"{name} {P(0).ToString(f)} / {P(0.1).ToString(f)} / {Median(xs).ToString(f)} / {P(0.9).ToString(f)} / {P(1).ToString(f)}";
+            }
+            double mh = Median(h), mw = Median(w);
+            var outl = seeds.Where((s, i) => Math.Abs(h[i] / mh - 1) > 0.4 || Math.Abs(w[i] / mw - 1) > 0.4).ToList();
+            return $"SEEDS {id} ×{count} (generator {Builder.GeneratorVersion}), min / p10 / median / p90 / max\n  " + string.Join("\n  ", new[]
+            {
+                Stat("height m", h, "F3"), Stat("width m", w, "F3"), Stat("organs", org, "F0"), Stat("flowers", fl, "F0"),
+                Stat("fruits", fr, "F0"), Stat("tris LOD0", tri, "F0"),
+                $"outliers (±40 % height/width): {outl.Count}" + (outl.Count > 0 ? " — seeds " + string.Join(", ", outl.Take(20)) : "")
+            });
+        }
+
         static double Median(List<double> xs)
         {
             if (xs.Count == 0) return 0;

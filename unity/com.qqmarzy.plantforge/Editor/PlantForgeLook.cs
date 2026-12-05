@@ -57,7 +57,7 @@ namespace PlantForge.Editor
             Pipeline(log, Demo.SsaoIntensity, Demo.SsaoRadius, Demo.SsaoDirect);
             var profile = DemoProfile(log);
             DemoScene(profile, log);
-            GridFloor(false); GridFloor(true); GridBlock(false); GridBlock(true); GridDark();
+            GridFloor(false); GridFloor(true); GridFloorTerrain(); GridBlock(false); GridBlock(true); GridDark();
             AssetDatabase.SaveAssets();
             return string.Join("; ", log);
         }
@@ -446,6 +446,50 @@ namespace PlantForge.Editor
         /// objectSpace — сетка по осям объекта (для наклонённых и повёрнутых, например далёких стен).</summary>
         public static Material GridFloor(bool objectSpace = false) =>
             GridMaterial(objectSpace ? "Сетка — пол (по объекту)" : "Сетка — пол", Demo.Floor, Demo.FloorMinor, Demo.FloorMajor, Demo.FloorCross, 0.32f, objectSpace);
+
+        [MenuItem("Tools/Plant Forge/Материал «Сетка — пол» для Terrain", priority = 101)]
+        static void MenuTerrainFloor()
+        {
+            var m = GridFloorTerrain();
+            AssetDatabase.SaveAssets();
+            EditorGUIUtility.PingObject(m);
+            Selection.activeObject = m;
+            Debug.Log($"Plant Forge: «{m.name}» — {AssetDatabase.GetAssetPath(m)}. Положите его в Terrain → Settings → Material; дыры рисует кисть Paint Holes.");
+        }
+
+        /// <summary>Пол с сеткой для Terrain (шейдер «PlantForge/Grid (Terrain)»): дыры Terrain Holes, «Draw Instanced»,
+        /// сетка на склонах с трёх сторон. Цвета и размеры клетки берутся у «Сетка — пол», если он уже есть
+        /// (свои настройки пола переносятся), иначе — как у серого демо-стенда.</summary>
+        public static Material GridFloorTerrain()
+        {
+            PlantBaker.EnsureFolder(Folder);
+            string path = $"{Folder}/Сетка — пол (Terrain).mat";
+            var sh = Shader.Find("PlantForge/Grid (Terrain)");
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            bool created = !m;
+            if (created) { m = new Material(sh); AssetDatabase.CreateAsset(m, path); }
+            else if (m.shader != sh) m.shader = sh;
+            if (created)
+            {
+                var floor = AssetDatabase.LoadAssetAtPath<Material>($"{Folder}/Сетка — пол.mat");
+                if (floor && floor.shader == Shader.Find("PlantForge/Grid"))
+                {
+                    foreach (var c in new[] { "_BaseColor", "_MinorColor", "_MajorColor", "_CrossColor" }) m.SetColor(c, floor.GetColor(c));
+                    foreach (var f in new[] { "_Cell", "_MajorEvery", "_CrossEvery", "_MinorWidth", "_MajorWidth", "_CrossSize", "_CrossWidth", "_Smoothness", "_Specular" })
+                        m.SetFloat(f, floor.GetFloat(f));
+                }
+                else
+                {
+                    m.SetColor("_BaseColor", Demo.Floor);
+                    m.SetColor("_MinorColor", Demo.FloorMinor);
+                    m.SetColor("_MajorColor", Demo.FloorMajor);
+                    m.SetColor("_CrossColor", Demo.FloorCross);
+                    m.SetFloat("_Smoothness", 0.32f);
+                }
+            }
+            EditorUtility.SetDirty(m);
+            return m;
+        }
 
         /// <summary>Светлые серые блоки с тонкой сеткой. objectSpace — сетка по осям объекта (для наклонённых).</summary>
         public static Material GridBlock(bool objectSpace) =>
