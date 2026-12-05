@@ -42,7 +42,7 @@ namespace PlantForge.Editor
             EnsureFolder(dir);
             var inst = Compiler.Compile(species, seed);
             double age = System.Math.Max(0, System.Math.Min(1, growth)) * inst.days;
-            double size = Builder.PlantSize(Builder.MeasurePlant(inst, age, env));
+            double size = Builder.PlantSize(Builder.MeasurePlant(inst, Builder.SizeAge(age, inst.days), env));   // как у GrowingPlant
             string baseName = $"{name} · зерно {seed} · {Mathf.RoundToInt((float)growth * 100)}%";
             string prefabPath = AssetDatabase.GenerateUniqueAssetPath($"{dir}/{baseName}.prefab");
             string meshPath = prefabPath.Substring(0, prefabPath.Length - ".prefab".Length) + " (меши).asset";

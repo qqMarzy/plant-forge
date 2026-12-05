@@ -62,7 +62,12 @@ namespace PlantForge.Editor
 
             Header("Рост в игре");
             var grow = serializedObject.FindProperty("growOnPlay");
-            EditorGUILayout.PropertyField(grow, new GUIContent("Расти при запуске", grow.tooltip));
+            EditorGUI.showMixedValue = grow.hasMultipleDifferentValues;
+            EditorGUI.BeginChangeCheck();
+            int mode = EditorGUILayout.Popup(new GUIContent("Управление ростом", "Само — растёт со скоростью «Дней роста за секунду». Из кода — возраст задаёт игровой код (SetAge, SetGrowth, AdvanceAge, ApplyState)"),
+                grow.boolValue ? 0 : 1, new[] { new GUIContent("Само (Auto)"), new GUIContent("Из кода (External)") });
+            if (EditorGUI.EndChangeCheck()) grow.boolValue = mode == 0;
+            EditorGUI.showMixedValue = false;
             using (new EditorGUI.DisabledScope(!grow.boolValue && !grow.hasMultipleDifferentValues))
             {
                 Prop("startGrowth", "Начать с");

@@ -68,7 +68,7 @@ namespace PlantForge
         [Tooltip("Вид растения (ассет Plant Forge)")] public PlantSpecies species;
         [Tooltip("Зерно: разные зёрна — разные растения одного вида")] public int seed = 1;
         [Range(0, 1), Tooltip("Доля полного роста: 0 — семечко, 1 — взрослое. В редакторе — что показать, в игре — сколько выросло сейчас")] public float growth = 1f;
-        [Tooltip("В игре растение вырастает само: от «Начать с» до взрослого")] public bool growOnPlay = true;
+        [Tooltip("Режим роста (свойство Mode): true — Auto, растёт само от «Начать с» до взрослого; false — External, возраст задаёт игровой код")] public bool growOnPlay = true;
         [Range(0, 1), Tooltip("С какой доли роста начинать в игре: 0 — из семечка")] public float startGrowth = 0f;
         [Tooltip("Сколько дней роста проходит за секунду игры")] public float daysPerSecond = 1f;
         [Range(0.25f, 3f), Tooltip("Множитель детализации всех уровней")] public float detail = 1f;
@@ -83,10 +83,11 @@ namespace PlantForge
 
         public PlantInstance Instance => inst;
         public double Days => inst?.days ?? 0;
+        /// <summary>Возраст в днях роста: Growth × GrowthDuration. Задаёт — то же, что SetAge(value).</summary>
         public double AgeDays
         {
-            get => growth * Days;
-            set => growth = Days > 0 ? Mathf.Clamp01((float)(value / Days)) : 1f;
+            get => growth * GrowthDuration;
+            set => SetAge(value);
         }
         public int Organs => inst?.organs ?? 0;
         public int Triangles(int lod) => tris[Mathf.Clamp(lod, 0, 3)];
@@ -123,11 +124,18 @@ namespace PlantForge
         readonly Vector3[] morphExt = new Vector3[4];
         readonly float[] morphShown = { -1, -1, -1, -1 };
         int growDir;    // куда шёл рост в последнем такте: 1 — растёт, −1 — назад, 0 — стоит
+        int moveDir; float movedAt = float.NegativeInfinity;
+        /// <summary>Сколько секунд возраст должен простоять, чтобы растение считалось остановившимся и меш довёлся точно
+        /// (без второй формы). Внешний код, меняющий возраст чаще, не вызывает точной пересборки на каждый шаг.</summary>
+        const float SettleSeconds = 0.5f;
         float leadScale = 1;   // мелкое на экране растение пересобирается реже (шаг до 6 раз больше) — плавность та же
         int lastCur = -1;      // какой уровень был на экране в прошлом такте
         readonly int[] waitSince = { -1, -1, -1, -1, -1 };   // с какого кадра уровень (и замер размера — [4]) ждёт очереди
         bool playStarted, cleared;
         double size = 1, sizeAge = double.NaN, lastAge = double.NaN;
+        // публичный API: пауза роста, события
+        bool growthPaused, initRaised, geometryAwaited, lastFull;
+
         Vector3 center;
         LODGroup lodGroup;
         double envZ = double.NaN;   // NaN — без опоры
@@ -146,6 +154,274 @@ namespace PlantForge
         static MaterialPropertyBlock mpb;
         static readonly int SelId = Shader.PropertyToID("_PFSel"), SelAmtId = Shader.PropertyToID("_PFSelAmt");
 
+        // =====================================================================
+        //  Публичный API для игрового кода (README пакета, раздел «Управление из кода»)
+        //  Единица возраста — день роста (так заданы сроки в виде). Источник истины — Growth (0…1):
+        //  AgeDays = Growth × GrowthDuration, поэтому возраст и доля роста не расходятся.
+        //  Установка возраста только запоминает его: меш догоняет через обычную очередь пересборки
+        //  с плавным ростом; immediate = true — видимый уровень собирается сразу и точно (восстановление, перезапуск).
+        // =====================================================================
+
+        /// <summary>Готово первое изображение: вид собран, видимый уровень построен на текущий возраст. Приходит
+        /// в Update (не внутри Create), поэтому на него успевает подписаться код, создавший растение.</summary>
+        public event Action<GrowingPlant> Initialized;
+        /// <summary>Изменилось процедурное состояние через API: возраст (SetAge, SetGrowth, AdvanceAge),
+        /// ApplyState. Повторная установка того же значения события не даёт. Сам рост в режиме Auto события
+        /// не даёт (он идёт каждый кадр) — следите за FullyGrown или читайте Growth.</summary>
+        public event Action<GrowingPlant> StateChanged;
+        /// <summary>Рост дошёл до 1 (в режиме Auto, через API или восстановлением). Растение, созданное или
+        /// включённое уже взрослым, этого события не даёт — только Initialized.</summary>
+        public event Action<GrowingPlant> FullyGrown;
+        /// <summary>Видимая форма снова соответствует состоянию после изменения, которому понадобилась пересборка
+        /// (скачок возраста, восстановление, перезапуск роста). Мелкий шаг внутри плавного перехода пересборки
+        /// не требует — события нет, IsGeometryCurrent и так true. При immediate приходит сразу, внутри вызова.</summary>
+        public event Action<GrowingPlant> GeometryReady;
+
+        /// <summary>Создать растение: вид, зерно, начальная доля роста, режим роста, место. Компоненты, уровни
+        /// детализации и материалы настраиваются сами. Видимый уровень строится сразу.</summary>
+        public static GrowingPlant Create(PlantSpecies species, int seed, float growth, GrowthMode mode,
+            Vector3 position, Quaternion rotation, Transform parent = null)
+        {
+            if (!species) throw new ArgumentNullException(nameof(species));
+            var go = NewPlantObject(species.name, position, rotation, parent);
+            var p = go.AddComponent<GrowingPlant>();
+            p.species = species;
+            p.seed = seed;
+            p.growth = Clamp01(growth);
+            p.startGrowth = p.growth;
+            p.Mode = mode;
+            p.playStarted = true;          // не сбрасывать рост к «Начать с» при появлении
+            go.SetActive(true);
+            return p;
+        }
+
+        /// <summary>Создать растение в возрасте ageDays (дни роста; больше длительности — взрослое).
+        /// То же, что Create с долей роста, но без пересчёта на стороне игры.</summary>
+        public static GrowingPlant CreateAtAge(PlantSpecies species, int seed, double ageDays, GrowthMode mode,
+            Vector3 position, Quaternion rotation, Transform parent = null)
+        {
+            if (!species) throw new ArgumentNullException(nameof(species));
+            var go = NewPlantObject(species.name, position, rotation, parent);
+            var p = go.AddComponent<GrowingPlant>();
+            p.species = species;
+            p.seed = seed;
+            double d = p.GrowthDuration;   // вид собирается здесь: длительность нужна для перевода дней в долю
+            p.growth = d > 0 ? Clamp01((float)(ageDays / d)) : 1f;
+            p.startGrowth = p.growth;
+            p.Mode = mode;
+            p.playStarted = true;
+            go.SetActive(true);
+            return p;
+        }
+
+        /// <summary>Создать растение из сохранённого состояния. species — вид, если в состоянии нет ссылки
+        /// на ассет (например, состояние прочитано из JSON).</summary>
+        public static GrowingPlant Create(in PlantState state, Vector3 position, Quaternion rotation,
+            Transform parent = null, PlantSpecies species = null)
+        {
+            var sp = species ? species : state.species;
+            if (!sp) throw new ArgumentException("Plant Forge: в состоянии нет вида — передайте species", nameof(species));
+            var go = NewPlantObject(sp.name, position, rotation, parent);
+            var p = go.AddComponent<GrowingPlant>();
+            p.SetFields(state, sp);
+            go.SetActive(true);
+            return p;
+        }
+
+        static GameObject NewPlantObject(string name, Vector3 position, Quaternion rotation, Transform parent)
+        {
+            var go = new GameObject(name);
+            go.SetActive(false);           // настроить до Awake/OnEnable
+            if (parent) go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(position, rotation);
+            return go;
+        }
+
+        /// <summary>Кто меняет возраст в игре: Auto — растёт само (daysPerSecond), External — только внешний код.
+        /// Хранится в поле growOnPlay (Auto = true), так что старые сцены работают как раньше.</summary>
+        public GrowthMode Mode
+        {
+            get => growOnPlay ? GrowthMode.Auto : GrowthMode.External;
+            set => growOnPlay = value == GrowthMode.Auto;
+        }
+        /// <summary>Рост в режиме Auto приостановлен.</summary>
+        public bool IsGrowthPaused => growthPaused;
+        /// <summary>Приостановить самостоятельный рост (режим Auto). На внешнее управление не влияет.</summary>
+        public void PauseGrowth() => growthPaused = true;
+        /// <summary>Продолжить самостоятельный рост (режим Auto).</summary>
+        public void ResumeGrowth() => growthPaused = false;
+
+        /// <summary>Доля основного периода роста, 0…1 (источник истины для возраста). Задаёт — то же, что SetGrowth.</summary>
+        public float Growth { get => growth; set => SetGrowth(value); }
+        /// <summary>Длительность основного периода роста, дни роста (0 — вид не задан или не собрался).</summary>
+        public double GrowthDuration => SyncInstance() ? Days : 0;
+        /// <summary>Растение дошло до полного роста.</summary>
+        public bool IsFullyGrown => growth >= 1f;
+        /// <summary>Initialized уже пришло.</summary>
+        public bool IsInitialized => initRaised;
+        /// <summary>Видимый уровень детализации показывает форму, соответствующую текущему возрасту
+        /// (точную или плавный переход, который этот возраст покрывает).</summary>
+        public bool IsGeometryCurrent
+        {
+            get
+            {
+                if (inst == null || !isActiveAndEnabled || !lodGroup) return false;
+                int lod = Application.isPlaying ? Mathf.Clamp(lastCur, 0, 3) : CurrentLod();
+                return Staleness(lod, AgeDays) <= 1e-9;
+            }
+        }
+
+        /// <summary>Задать долю роста 0…1. immediate — видимую форму собрать сразу и точно (без плавного догона).</summary>
+        public void SetGrowth(float value, bool immediate = false)
+        {
+            if (float.IsNaN(value)) return;
+            float g = Clamp01(value);
+            bool changed = g != growth;
+            if (!changed && !immediate) return;
+            growth = g;
+            AfterStateChange(changed, immediate);
+        }
+
+        /// <summary>Задать возраст в днях роста (0…GrowthDuration). immediate — сразу и точно.</summary>
+        public void SetAge(double days, bool immediate = false)
+        {
+            if (double.IsNaN(days)) return;
+            double d = GrowthDuration;
+            SetGrowth(d > 0 ? (float)(days / d) : (days > 0 ? 1f : 0f), immediate);
+        }
+
+        /// <summary>Прибавить к возрасту days дней роста (отрицательное — назад). Меш догоняет плавно.</summary>
+        public void AdvanceAge(double days)
+        {
+            if (days == 0 || double.IsNaN(days)) return;
+            SetAge(AgeDays + days);
+        }
+
+        /// <summary>Что есть у растения сейчас: рост, возраст, длительность, бутоны, цветки, плоды. Считается
+        /// по виду, зерну и возрасту (не по мешу) — одинаково на любом уровне детализации.</summary>
+        public PlantDevelopment GetDevelopment()
+        {
+            if (!SyncInstance()) return new PlantDevelopment { growth = growth };
+            var d = Development.Census(inst, AgeDays);
+            d.growth = growth;
+            return d;
+        }
+
+        /// <summary>Процедурное состояние экземпляра для сохранения (плагин ничего не пишет на диск).</summary>
+        public PlantState GetState()
+        {
+            SyncInstance();
+            return new PlantState
+            {
+                format = PlantState.CurrentFormat,
+                species = species,
+                speciesName = species ? species.name : null,
+                speciesHash = PlantState.HashOf(species),
+                generator = Builder.GeneratorVersion,
+                seed = seed,
+                growth = growth,
+                ageDays = AgeDays,
+                support = support,
+                wallDistance = wallDistance,
+                detail = detail,
+                mode = Mode,
+                daysPerSecond = daysPerSecond,
+                paused = growthPaused,
+            };
+        }
+
+        /// <summary>Восстановить экземпляр из состояния — сразу и точно, без плавного догона.
+        /// species — вид, если в состоянии нет ссылки на ассет. Поиск стены выключается: берётся сохранённое расстояние.</summary>
+        public void ApplyState(in PlantState state, PlantSpecies species = null)
+        {
+            var sp = species ? species : state.species;
+            if (!sp) throw new ArgumentException("Plant Forge: в состоянии нет вида — передайте species", nameof(species));
+            bool changed = sp != this.species || state.seed != seed || Clamp01(state.growth) != growth || state.support != support
+                || state.wallDistance != wallDistance || (state.detail > 0 ? state.detail : 1f) != detail;
+            SetFields(state, sp);
+            AfterStateChange(changed, true);
+        }
+
+        void SetFields(in PlantState s, PlantSpecies sp)
+        {
+            species = sp;
+            seed = s.seed;
+            growth = Clamp01(s.growth);
+            startGrowth = growth;
+            support = s.support;
+            wallDistance = s.wallDistance;
+            findWall = false;
+            detail = s.detail > 0 ? s.detail : 1f;
+            Mode = s.mode;
+            daysPerSecond = s.daysPerSecond;
+            growthPaused = s.paused;
+            playStarted = true;
+        }
+
+        static float Clamp01(float v) => float.IsNaN(v) ? 0f : Mathf.Clamp01(v);
+
+        void AfterStateChange(bool changed, bool immediate)
+        {
+            bool built = false;
+            if (immediate) built = ShowNow();
+            else if (changed && isActiveAndEnabled && initRaised && !IsGeometryCurrent) geometryAwaited = true;
+            if (changed) StateChanged?.Invoke(this);
+            CheckFull();
+            if (built && initRaised) { geometryAwaited = false; GeometryReady?.Invoke(this); }
+        }
+
+        void CheckFull()
+        {
+            bool full = IsFullyGrown;
+            if (full && !lastFull) FullyGrown?.Invoke(this);
+            lastFull = full;
+        }
+
+        void RaiseEvents()
+        {
+            CheckFull();
+            if (!initRaised)
+            {
+                if (inst != null && IsGeometryCurrent) { initRaised = true; geometryAwaited = false; Initialized?.Invoke(this); }
+                return;
+            }
+            if (geometryAwaited && IsGeometryCurrent) { geometryAwaited = false; GeometryReady?.Invoke(this); }
+        }
+
+        /// <summary>Сразу и точно: видимый уровень и его соседи — на текущий возраст, остальные очищены (дособерутся,
+        /// когда понадобятся). Устаревшая форма не мелькает. true — что-то собрано.</summary>
+        bool ShowNow()
+        {
+            if (!isActiveAndEnabled) { MarkDirty(); return false; }
+            if (!lodGroup) Setup();
+            if (!SyncInstance()) { ClearMeshes(); return false; }
+            var env = Env();
+            double age = AgeDays;
+            lastAge = age;
+            growDir = 0;
+            movedAt = float.NegativeInfinity;
+            if (!Application.isPlaying) { Refresh(true); return true; }
+            EnsureSize(age, env, false);
+            var cam = Camera.main;
+            int cur = cam ? ShownLod(cam) : Mathf.Clamp(lastCur, 0, 3);
+            int calc = cam ? LodForCamera(cam) : cur;
+            for (int lod = 0; lod < 4; lod++)
+            {
+                CancelPending(lod);
+                if (Math.Abs(lod - cur) <= 1 || lod == calc) BuildLod(lod, age, age, env);
+                else
+                {
+                    dirty[lod] = true;
+                    builtAge[lod] = double.NaN;
+                    morphA[lod] = double.NaN;
+                    tris[lod] = 0;
+                    if (meshes[lod]) meshes[lod].Clear();
+                }
+            }
+            if (lastCur < 0) lastCur = cur;
+            return true;
+        }
+
         // ---------- жизненный цикл ----------
         void Awake()
         {
@@ -154,6 +430,7 @@ namespace PlantForge
         }
         void OnEnable()
         {
+            lastFull = IsFullyGrown;
             Setup();
             if (findWall && support == SupportMode.Wall) FindWall();
             MarkDirty();
@@ -183,12 +460,14 @@ namespace PlantForge
         {
             if (Application.isPlaying)
             {
-                if (growOnPlay && growth < 1f && Days > 0)
+                if (growOnPlay && !growthPaused && growth < 1f && Days > 0)
                     growth = Mathf.Min(1f, growth + (float)(daysPerSecond * Time.deltaTime / Days));
                 PlayTick();
+                RaiseEvents();
                 return;
             }
             Refresh(false);
+            RaiseEvents();
 #if UNITY_EDITOR
             // в редакторе Update приходит только при изменениях сцены — дособрать остальные уровни следующими тактами
             if (!Application.isPlaying && HasDirtyLods) UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
@@ -323,8 +602,7 @@ namespace PlantForge
             double age = AgeDays, days = Math.Max(1e-6, Days), lead = Math.Max(1e-6, rebuildStep * days);
             growDir = all || double.IsNaN(lastAge) ? 0 : age > lastAge ? 1 : age < lastAge ? -1 : 0;
             lastAge = age;
-            if (double.IsNaN(sizeAge) || Math.Abs(age - sizeAge) >= Math.Max(lead, 0.02 * days) || (all && age != sizeAge))
-                MeasureSize(age, env);
+            EnsureSize(age, env, false);
             int cur = preferredLod >= 0 ? Mathf.Clamp(preferredLod, 0, 3) : CurrentLod();
             for (int n = 0; n < 4; n++)
             {
@@ -345,8 +623,8 @@ namespace PlantForge
         {
             double T = builtAge[lod];
             if (dirty[lod] || double.IsNaN(T)) return true;
+            if (growDir == 0) return Math.Abs(age - T) > 1e-9 || !double.IsNaN(morphA[lod]) || !double.IsNaN(pendB[lod]);   // рост стоит — довести точно (и без второй формы)
             if (!double.IsNaN(pendB[lod])) return false;                                        // следующий кадр уже собран
-            if (growDir == 0) return Math.Abs(age - T) > 1e-9 || (!double.IsNaN(morphA[lod]) && age >= T);   // рост стоит — довести точно (и без второй формы)
             if (tolerance > lead * 1.5) return Math.Abs(age - T) >= tolerance;                 // невидимый уровень — реже
             return growDir > 0 ? age >= T - 0.35 * lead || age < T - 4 * lead : Math.Abs(age - T) >= lead;
         }
@@ -358,20 +636,19 @@ namespace PlantForge
             if (!SyncInstance()) { ClearMeshes(); return; }
             var env = Env();
             double age = AgeDays, days = Math.Max(1e-6, Days), lead = Math.Max(1e-6, rebuildStep * days);
-            growDir = double.IsNaN(lastAge) ? 0 : age > lastAge ? 1 : age < lastAge ? -1 : 0;
+            int dir = double.IsNaN(lastAge) ? 0 : age > lastAge ? 1 : age < lastAge ? -1 : 0;
+            float now = Time.unscaledTime;
+            if (dir != 0) { moveDir = dir; movedAt = now; }
+            growDir = dir != 0 ? dir : now - movedAt < SettleSeconds ? moveDir : 0;
             lastAge = age;
-            if (double.IsNaN(sizeAge)) MeasureSize(age, env);
+            EnsureSize(age, env, true);
             Camera cam = Camera.main;
             int cur = preferredLod >= 0 ? Mathf.Clamp(preferredLod, 0, 3) : ShownLod(cam);
             bool vis = renderers[cur] && renderers[cur].isVisible;
             float near = cam ? Mathf.Min(1f, ScreenHeight(cam)) : 0.5f;
             leadScale = vis ? Mathf.Clamp(0.15f / Mathf.Max(near, 1e-3f), 1f, 6f) : 6f;
             lead *= leadScale;
-            // размер (по нему выбирается уровень и его детализация) — с отставанием не больше 2 % роста
-            double sizeLag = Math.Abs(age - sizeAge) / days;
-            if (sizeLag > 1e-9 && sizeLag >= (growDir != 0 ? 0.02 : 0))
-                PlantForgeBudget.Request(this, MeasureJob, (float)(sizeLag / 0.02) * (vis ? 0.5f : 0.05f) + Waited(MeasureJob) * 0.01f);
-            else waitSince[MeasureJob] = -1;
+            waitSince[MeasureJob] = -1;
             double hiddenStep = Math.Max(0.03 * days, 8 * rebuildStep * days);
             // уровень, на который растение перейдёт в этом кадре (выросло или камера подошла), — собрать до того,
             // как Unity его покажет: иначе при плавном переходе мелькнёт устаревшая форма
@@ -475,8 +752,8 @@ namespace PlantForge
             double age = AgeDays, days = Math.Max(1e-6, Days), lead = Math.Max(1e-6, rebuildStep * days) * leadScale;
             if (job == MeasureJob)
             {
-                if (Math.Abs(age - sizeAge) < 1e-9) return false;
-                MeasureSize(age, Env());
+                if (SizeAge(age) == sizeAge) return false;
+                EnsureSize(age, Env(), true);
                 return true;
             }
             double target = Target(age, days, lead);
@@ -485,18 +762,28 @@ namespace PlantForge
             return true;
         }
 
-        void MeasureSize(double age, PlantEnv env)
+        /// <summary>Возраст, в котором меряется размер: текущий, округлённый вверх до 2 % роста (Builder.SizeAge).</summary>
+        double SizeAge(double age) => Builder.SizeAge(age, Days);
+
+        /// <summary>Размер для текущего шага роста (сразу, без очереди: от него зависит детализация меша).</summary>
+        void EnsureSize(double age, PlantEnv env, bool prebuild)
         {
-            var b = Builder.MeasurePlant(inst, age, env);
+            double sa = SizeAge(age);
+            if (sa != sizeAge) MeasureSize(sa, age, env, prebuild);
+        }
+
+        void MeasureSize(double sizeAt, double age, PlantEnv env, bool prebuild)
+        {
+            var b = Builder.MeasurePlant(inst, sizeAt, env);
             size = Builder.PlantSize(b);
-            sizeAge = age;
+            sizeAge = sizeAt;
             waitSince[MeasureJob] = -1;
             if (b.Valid) center = new Vector3((float)(b.min.x + b.max.x) * 0.5f, (float)(b.min.y + b.max.y) * 0.5f, (float)(b.min.z + b.max.z) * 0.5f);
             if (!lodGroup) return;
             lodGroup.localReferencePoint = center;
             lodGroup.size = (float)size;
             // с новым размером Unity может уже в этом кадре показать другой уровень — собрать его заранее
-            if (Application.isPlaying) PrebuildIncoming(age, env);
+            if (prebuild && Application.isPlaying) PrebuildIncoming(age, env);
         }
 
         void PrebuildIncoming(double age, PlantEnv env)
@@ -663,7 +950,9 @@ namespace PlantForge
         {
             if (!SyncInstance()) return null;
             var B = new MeshBuilder();
-            Builder.BuildMesh(inst, AgeDays, lod, size, detail, Env(), B);
+            var env = Env();
+            double age = AgeDays, s = Builder.PlantSize(Builder.MeasurePlant(inst, SizeAge(age), env));
+            Builder.BuildMesh(inst, age, lod, s, detail, env, B);
             var m = new Mesh { name = (species ? species.name : "Plant") + " LOD" + lod };
             PlantMesh.Apply(B, m);
             return m;

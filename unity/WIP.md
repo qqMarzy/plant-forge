@@ -1,4 +1,4 @@
-# Plant Forge 0.4 — плагин Unity: где остановился (2026-12-04, preview.5)
+# Plant Forge 0.5 — плагин Unity: где остановился (2026-12-05, 0.5.0-preview.1)
 
 ## Решения пользователя
 - Unity 6.6 (6000.6.9f1), URP 17.6. Проверка — на его ПК: проект D:\UnityProjects\PlantForgeLab (папка подключена),
@@ -22,6 +22,9 @@
   скрипт stage.py кладёт в /mnt/user-data/outputs/pf/v<время>/.
 - Команды: PFDev/cmd.txt (см. unity/dev/README.md). После перезагрузки кода стенд ждёт 5 с.
 - Если Unity не замечает новые файлы пакета — переключить фокус (Unity Hub → проект PlantForgeLab в Hub).
+- Если экран ПК выключен или окно Unity не в фокусе, Play Mode стоит на первом кадре (Time.frameCount = 1).
+  Тогда кадры гонит PFDev.Pump Start <N> (EditorApplication.Step, время шага = стоимость кадра) — так сняты
+  замеры «до/после» 0.5.0-preview.1; ApiTest гонит кадры сам.
 
 ## 0.4.0-preview.3 (2026-12-02)
 - Размеры примеров как у настоящих растений (ромашка 0.55, полевой цветок 0.85, злак 0.95, эхеверия — розетка 15 см,
@@ -61,6 +64,31 @@
 - SSAO: 12 выборок, синий шум, полразрешения, bilateral, гаснет к 50 м, радиус 0.3; на растениях AO × 0.4
   (крапчатое на листве). Проверка — PFDev.LookTune SsaoOn/SsaoSet и разница кадров с SSAO и без.
 - Пользователь видел «ужимание» растения при появлении сегментов — это было растяжение по рамке; теперь нет.
+
+## 0.5.0-preview.1 (2026-12-05) — API для игры
+- Задача: игра создаёт растения из своего кода, управляет возрастом, читает и восстанавливает состояние, не зная
+  Build.cs / Compile.cs / морфинга / очереди / LOD. Плагин не привязан к игре: без горшков, грядок, экономики,
+  сохранений на диск. Сделано в GrowingPlant (Create / CreateAtAge / Create(state), Mode, Pause/Resume, SetGrowth /
+  SetAge / AdvanceAge (+immediate), GetState / ApplyState, GetDevelopment, IsGeometryCurrent, 4 события),
+  новые PlantState.cs (GrowthMode, PlantState), Core/Development.cs (PlantDevelopment, Development.Census).
+- Источник истины — growth; режим хранится в growOnPlay (старые сцены не меняются). immediate/ApplyState —
+  ShowNow: видимый, соседние и выбранный камерой уровни точно, остальные очищены.
+- Повторяемость: размер — функция возраста (Builder.SizeAge: вверх до 2 % роста, мерится сразу, без очереди),
+  BakeLod и PlantBaker берут его же; growDir «липкий» 0.5 с (SettleSeconds), после — точная пересборка;
+  NeedsBuild при остановке больше не ждёт отложенную пару (раньше остановившееся растение могло остаться
+  на промежуточной форме). Builder.GeneratorVersion = 5; PlantState.speciesHash = FNV-1a 64 от JSON вида.
+- Проверки: PFDev.ApiTest.Run (Play Mode) — 75/75, ошибок в консоли 0 (35 с); запечённый префаб = меши растения. Пример Samples~/GameApi
+  (PlantApiExamples) — копия в Assets/PFDev/Examples собирается и прогоняется в ApiTest; ReadmeSnippets.cs там же —
+  все примеры из README (генерирует node unity/tools/readme-snippets.mjs).
+  Сборка игры: PFDev.PlayerBuild.Build, затем PlayerBuild.Smoke — PlayerApiSmoke в собранной игре (-batchmode
+  -nographics -pfApiSmoke <лог>).
+- Замер сада (56 растений растут разом, 1520 кадров через Pump, ветер 0): до — 16.24 мс/кадр (p50 14.48, p95 32.10,
+  p99 43.71), после — 16.68 (14.69 / 31.51 / 44.04) и повтор 16.59 (14.80 / 31.26 / 43.67); пар форм 4039 → 4239;
+  скачков высоты 0.46 % → 0.44 %. Цена: ~+0.4 мс/кадр (+2.5 %) — размер меряется сразу при переходе 2 %-границы.
+- Собранная игра (Builds/ApiSmoke, 24 с, 99 МБ): PlayerApiSmoke 9/9, хэши мешей 8 видов × 4 уровня = редактор.
+- Вызовы (томат, 3 м, LOD0): Create 19 мс, SetGrowth(immediate) 15, ApplyState 12, SetAge 0.002, GetState 0.06.
+- Не проверено: живой Play Mode с фокусом окна (экран ПК был выключен — всё через Step), IL2CPP, другие платформы,
+  внешний вид инспектора («Управление ростом») — только компиляция.
 
 ## Дальше
 0. Формы растений по реальным фото и стилизованным работам (начато: ромашка — розетка лопатчатых зубчатых листьев,
