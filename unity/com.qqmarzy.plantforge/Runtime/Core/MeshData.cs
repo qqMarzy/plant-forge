@@ -118,6 +118,7 @@ namespace PlantForge
     {
         public int rows = 1, cols = 2;
         public double len, wid, bend, bendPow = 1.5, lateral, twist, asym, fold, cup, curl, wave, waveFreq, wavePhase, rnd;
+        public double floor = double.NegativeInfinity;   // ниже — не опускается (лист ложится на землю)
         public bool full;
         public FxFn fx;
         public ColorFn color;
@@ -129,7 +130,8 @@ namespace PlantForge
     public sealed class LensOpts
     {
         public int rows, segs;
-        public double len, wid, thick, A, Bx, bend, bendPow = 1.5, twist, fold, keel, channel, gloss, rnd;
+        public double len, wid, thick, A, Bx, heart, bend, bendPow = 1.5, twist, fold, keel, channel, sharp, gloss, rnd;
+        public double floor = double.NegativeInfinity;
         public FxFn fx;
         public ColorFn color;
     }
@@ -256,7 +258,9 @@ namespace PlantForge
                     double w = v * wid * (v < 0 ? 1 - asym : 1 + asym);
                     double h = wid * (o.fold * av + o.cup * v * v - o.curl * Math.Max(0, av - 0.45) * 1.8
                         + o.wave * av * av * Math.Sin((double)k / nu * o.waveFreq + v * 2 + o.wavePhase));
-                    G[k * C + j] = M.Madd(M.Madd(mids[k], sides[k], w), N, h);
+                    V3 q = M.Madd(M.Madd(mids[k], sides[k], w), N, h);
+                    if (q.y < o.floor) q = new V3(q.x, o.floor, q.z);
+                    G[k * C + j] = q;
                 }
             }
             B.Mat(Kind.BLADE, o.rnd, o.sh, o.sh2);
@@ -405,16 +409,19 @@ namespace PlantForge
                 V3 sv = M.Norm(Lv(fs[i], fs[i + 1], t), fs[i]);
                 sv = M.Norm(sv - tg * M.Dot(sv, tg), M.Perp(tg));
                 V3 N = M.Norm(M.Cross(tg, sv));
-                double sh = BladeOutline(u, o.A, o.Bx, 0, 0, 0);
+                double sh = BladeOutline(u, o.A, o.Bx, 0, 0, o.heart);   // heart у толстого листа — широкое основание
                 double a = o.wid * sh, b = 0.5 * o.thick * Math.Pow(sh, 0.75);
                 us[k] = u; tans[k] = tg;
                 for (int j = 0; j < segs; j++)
                 {
                     double ph = (double)j / segs * M.TAU, c = Math.Cos(ph), sn = Math.Sin(ph);
-                    double y = b * sn + o.fold * a * Math.Abs(c) * 0.25;
+                    // sharp: сечение — линза с острым краем вместо эллипса (верх и низ сходятся под углом)
+                    double y = b * Math.Sign(sn) * Math.Pow(Math.Abs(sn), 1 + o.sharp) + o.fold * a * Math.Abs(c) * 0.25;
                     if (sn < 0) y -= o.keel * b * (1 - Math.Abs(c));
                     else y -= o.channel * b * sn * (1 - Math.Abs(c));
-                    G[k * segs + j] = M.Madd(m, sv, a * c) + N * y;
+                    V3 q = M.Madd(m, sv, a * c) + N * y;
+                    if (q.y < o.floor) q = new V3(q.x, o.floor, q.z);
+                    G[k * segs + j] = q;
                     if (k == 0) { cs[j] = c; under[j] = sn < 0; }
                 }
             }

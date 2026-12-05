@@ -1,5 +1,6 @@
 // Plant Forge · проверка API в собранной игре, вне редактора:
 //   PlantForgeLab.exe -batchmode -nographics -pfApiSmoke <файл отчёта>
+//   PlantForgeLab.exe -pfApiSmoke <файл отчёта> -pfShots <папка>   — с графикой: сперва снимки сада, потом проверки
 // Без ключа -pfApiSmoke ничего не делает.
 using System;
 using System.Collections;
@@ -16,7 +17,7 @@ namespace PFDev
 {
     public class PlayerApiSmoke : MonoBehaviour
     {
-        string logPath;
+        string logPath, shotDir;
         readonly StringBuilder log = new StringBuilder();
         int pass, fail;
 
@@ -28,6 +29,36 @@ namespace PFDev
             if (i < 0) return;
             var s = new GameObject("Plant Forge API smoke").AddComponent<PlayerApiSmoke>();
             s.logPath = i + 1 < args.Length ? args[i + 1] : "api-smoke.log";
+            int j = Array.IndexOf(args, "-pfShots");
+            if (j >= 0 && j + 1 < args.Length) s.shotDir = args[j + 1];
+        }
+
+        /// <summary>Снимки сада в собранной игре: обзор игрока и три вида крупнее (эхеверии, томаты, ромашки).</summary>
+        IEnumerator GardenShots()
+        {
+            Directory.CreateDirectory(shotDir);
+            yield return new WaitForSeconds(3f);                 // растения дособираются, ветер идёт
+            var cam = Camera.main;
+            if (!cam) { log.Append("  no camera for shots\n"); yield break; }
+            foreach (var b in cam.GetComponentsInParent<Behaviour>())
+                if (b.GetType().Name == "FirstPersonController") b.enabled = false;
+            // сад в игре растёт с семечка — для снимка взрослых растений возраст задаётся через API
+            foreach (var gp in Object.FindObjectsByType<GrowingPlant>()) gp.SetGrowth(1f, immediate: true);
+            var views = new (string name, Vector3 pos, Vector3 look)[]
+            {
+                ("overview", cam.transform.position, cam.transform.position + cam.transform.forward),
+                ("echeveria", new Vector3(2.0f, 1.05f, 7.1f), new Vector3(1.9f, 0.45f, 5.3f)),
+                ("tomato", new Vector3(-1.9f, 1.35f, 2.6f), new Vector3(-4.2f, 0.75f, 0.3f)),
+                ("daisy", new Vector3(3.2f, 0.95f, 4.1f), new Vector3(3.0f, 0.35f, 1.8f)),
+            };
+            foreach (var v in views)
+            {
+                cam.transform.SetPositionAndRotation(v.pos, Quaternion.LookRotation(v.look - v.pos));
+                for (int f = 0; f < 20; f++) yield return null;   // уровни и тени успевают смениться
+                ScreenCapture.CaptureScreenshot(Path.Combine(shotDir, v.name + ".png"));
+                yield return null; yield return null;
+                log.Append($"  shot {v.name}.png ({Screen.width}x{Screen.height}, {SystemInfo.graphicsDeviceName})\n");
+            }
         }
 
         void Check(bool ok, string what, string detail = null)
@@ -40,7 +71,8 @@ namespace PFDev
 
         IEnumerator Start()
         {
-            log.Append($"PLAYER API SMOKE · Unity {Application.unityVersion} · {Application.platform} · editor={Application.isEditor} · {SystemInfo.processorType}\n");
+            log.Append($"PLAYER API SMOKE · Unity {Application.unityVersion} · {Application.platform} · editor={Application.isEditor} · {SystemInfo.processorType} · graphics {SystemInfo.graphicsDeviceType}\n");
+            if (shotDir != null) yield return GardenShots();
             var scene = Object.FindObjectsByType<GrowingPlant>().ToList();
             var species = scene.Select(p => p.species).Where(s => s).Distinct().OrderBy(s => s.name, StringComparer.Ordinal).ToList();
             foreach (var p in scene) p.gameObject.SetActive(false);

@@ -47,7 +47,7 @@ namespace PlantForge
     {
         /// <summary>Версия генератора формы. Одинаковые вид, зерно и возраст дают одинаковый меш при одной версии;
         /// растёт, когда меняется то, как собирается форма (тогда сохранённые растения могут выглядеть иначе).</summary>
-        public const int GeneratorVersion = 5;
+        public const int GeneratorVersion = 6;
 
         /// <summary>Возраст, в котором меряется размер растения (от размера зависят выбор уровня и детализация меша):
         /// возраст, округлённый вверх до шага в 2 % основного периода роста. Так размер — функция возраста, а не
@@ -76,6 +76,8 @@ namespace PlantForge
         const double SEED_R = 0.015, SEED_Y = 0.004;    // семечко: радиус и подъём центра, м
         static readonly V3 WITHERED = M.SrgbToLinear(M.HexToRgb("#8a7458"));
         const double FLOOR = 0;
+        /// <summary>Ниже этой высоты пластина листа не уходит — ложится на землю (лист розетки прижат к почве, а не под ней).</summary>
+        const double LeafFloor = FLOOR + 0.0015;
 
         static int ArcSegs(double lenPx, double ang, double err, int max) =>
             (lenPx > 0 && ang > 1e-4) ? (int)M.Clamp(Math.Ceiling(Math.Sqrt(lenPx * ang / (8 * err))), 1, max) : 1;
@@ -881,7 +883,7 @@ namespace PlantForge
 
             double lenPx = bl * pxm, widPx = wid * pxm;
             if (D(ctx, lenPx < PX_min)) return;
-            double young = M.Clamp01((1 - g) * 0.8 + o.tint);
+            double young = M.Clamp01((1 - g) * 0.8 + o.tint + o.youth);
             V3 baseCol = M.MixC(o.col, o.young, young);
             if (o.shade > 0) baseCol = M.ScaleC(baseCol, 1 - o.shade * 0.6 * (1 - Exposure(ctx, M.Madd(bladeStart, dir, bl * 0.5), dir)));
             void FxLeaf(double u, out double fb, out double ff) { fb = fxBase + (pl + u * bl) * o.sway * 0.3; ff = u * o.sway; }
@@ -915,23 +917,55 @@ namespace PlantForge
             if (wave * widPx > 6 && lenPx > 150) rows = Math.Max(rows, 6);
             rows = D(ctx, rows);
             if (rows < 5) wave = 0;
-            double tipA = o.tipAmount;
-            V3 Color(double u, double v, bool under)
+            double tipA = o.tipAmount, edgeA = o.edgeTint;
+            // vn — расстояние от жилки до края в долях полуширины (1 — край); у ленты считается по контуру
+            // цвет вершины — среднее по её полосе вдоль листа: у дальнего уровня рядов мало, и цвет кончика,
+            // взятый точкой на самом кончике, растекался бы на пол-листа (дальняя эхеверия становилась розовой)
+            int colRows = 1000;
+            V3 Tint(double u, double vn, bool under, double es = 1)
             {
                 V3 c = M.MixC(baseCol, o.light, (1 - u) * 0.12);
-                if (tipA > 0) c = M.MixC(c, o.tipCol, M.Smooth((u - (1 - tipA)) / Math.Max(0.05, tipA)));
+                if (tipA > 0)
+                {
+                    double du = 0.5 / Math.Max(1, colRows), f = 0; int nf = 0;
+                    for (int q = 0; q < 9; q++)
+                    {
+                        double x = u + du * (q * 0.25 - 1);
+                        if (x < -1e-9 || x > 1 + 1e-9) continue;
+                        f += M.Smooth((x - (1 - tipA)) / Math.Max(0.05, tipA)); nf++;
+                    }
+                    c = M.MixC(c, o.tipCol, nf > 0 ? f / nf : 0);
+                }
+                // кайма: цвет кончика по краю, шире и гуще к кончику
+                if (edgeA > 0) c = M.MixC(c, o.tipCol, edgeA * es * M.Smooth((vn - (1 - 0.45 * edgeA)) / (0.45 * edgeA)) * (0.35 + 0.65 * M.Smooth(u)));
                 return under ? M.MixC(c, o.light, 0.35) : c;
+            }
+            // у ленты цвет — в вершинах столбцов: при пяти столбцах кайма ложится у края, при трёх — слабее,
+            // при двух (все вершины на краю) — только лёгким оттенком всего листа, иначе дальний лист целиком цвета каймы
+            int edgeCols = 5;
+            V3 Color(double u, double v, bool under)
+            {
+                if (edgeA <= 0 || edgeCols >= 5)
+                    return Tint(u, edgeA > 0 ? Math.Abs(v) / Math.Max(0.05, Emit.BladeOutline(u, o.shapeA, o.shapeB, 0, 0, o.heart)) : 0, under);
+                V3 c = Tint(u, 0, under);
+                double w = edgeCols >= 3 ? (Math.Abs(v) > 0.5 ? 0.45 : 0) : 0.15;
+                return M.MixC(c, o.tipCol, edgeA * w * (0.35 + 0.65 * M.Smooth(u)));
             }
             double thick = o.thickness * 2 * wid;
             if (D(ctx, round > 0.3 && thick * pxm > 3 && lenPx > 60))
             {
                 // мясистый лист суккулента вблизи: замкнутая линза — объём без дыр
+                // вблизи — гуще: мясистый лист рассматривают крупно, гранёный силуэт сразу бросается в глаза
+                int lrows = D(ctx, (int)M.Clamp(RoundI(Math.Sqrt(lenPx) * 0.75), 4, 16)), lsegs = D(ctx, widPx > 160 ? 14 : widPx > 90 ? 12 : widPx > 40 ? 8 : 6);
+                // кайма по вершинам сечения: при редком сечении крайние вершины занимают большую долю поверхности — кайма слабее
+                double les = lsegs >= 12 ? 1 : lsegs >= 8 ? 0.55 : 0.25;
+                colRows = lrows;
                 Emit.Lens(B, bladeStart, dir, side0, new LensOpts
                 {
-                    rows = D(ctx, (int)M.Clamp(RoundI(Math.Sqrt(lenPx) * 0.55), 4, 12)), segs = D(ctx, widPx > 100 ? 10 : widPx > 40 ? 8 : 6),
-                    len = bl, wid = wid, thick = thick, A = o.shapeA, Bx = o.shapeB, bend = bend, bendPow = 1.6, twist = o.twist * g,
-                    fold = Math.Max(0, fold) * 0.8, keel = 0.5, channel = 0.4, gloss = 0.12, fx = FxLeaf, rnd = o.rnd,
-                    color = (u, v, under) => M.MixC(Color(u, v, under), M.ScaleC(baseCol, 0.88), Math.Pow(Math.Abs(v), 4) * 0.25),
+                    rows = lrows, segs = lsegs,
+                    len = bl, wid = wid, thick = thick, A = o.shapeA, Bx = o.shapeB, heart = o.heart, bend = bend, bendPow = 1.6, twist = o.twist * g,
+                    fold = Math.Max(0, fold) * 0.8, keel = 0.5, channel = 0.4, sharp = 0.6, gloss = 0.12, fx = FxLeaf, rnd = o.rnd, floor = LeafFloor,
+                    color = (u, v, under) => M.MixC(Tint(u, Math.Abs(v), under, les), M.ScaleC(baseCol, 0.88), Math.Pow(Math.Abs(v), 4) * 0.25),
                 });
                 return;
             }
@@ -941,11 +975,12 @@ namespace PlantForge
             int cols = Math.Abs(fold) * widPx > 3 * err || curlPx > 3 * err || dome * widPx > 3 * err ? 3 : 2;
             if (widPx > 30 && (Math.Abs(curl) + Math.Abs(fold) * 0.5 + dome) * widPx > 7 * err) cols = 5;
             cols = D(ctx, cols);
+            edgeCols = cols; colRows = rows;
             var blade = Emit.BladeStrip(B, bladeStart, dir, side0, new BladeOpts
             {
                 rows = rows, cols = cols, len = bl, wid = wid, bend = bend, bendPow = 1.6, lateral = o.lateral * g, twist = o.twist * g, asym = o.asym,
                 fold = fold, cup = -dome, curl = curl, wave = wave, waveFreq = 7, wavePhase = o.phase,
-                fx = FxLeaf, color = Color, rnd = o.rnd,
+                fx = FxLeaf, color = Color, rnd = o.rnd, floor = LeafFloor,
                 sh = new[] { o.shapeA, o.shapeB, o.teethCode, o.lobeCode },
                 sh2 = new[] { o.notch, Math.Min(0.99, o.wave * 0.9), o.heart, M.JsRound(M.Clamp(0.45 + Math.Abs(fold) * 0.4, 0, 1) * 10) + Math.Min(0.99, o.veins) },
             });
@@ -1195,7 +1230,7 @@ namespace PlantForge
                 ThinTube(ctx, cs, ts, M.Perp(dir), rr, o.stalkCol, fx, o.rnd, false);
                 top = end;
             }
-            V3 col = M.MixC(o.unripe, o.ripe, M.Clamp01(rip * 1.15 - 0.08));
+            V3 col = o.RipeColor(rip * 1.15 - 0.08);
             bool spike = o.grains > 1 || o.awn > 0;
             if (ctx.measure)
             {
@@ -1222,7 +1257,7 @@ namespace PlantForge
                 double H = R * o.elong;
                 double lobes = o.lobes > 0 && Rpx * o.lobeDepth > 0.5 ? o.lobes + M.Clamp(o.lobeDepth, 0.01, 0.99) : 0;
                 Emit.Impostor(B, M.Madd(top, F, H), F, R * o.squash, H,
-                    M.MixC(o.unripe, o.ripe, M.Clamp01(rip * 1.15 - 0.15)), M.MixC(o.unripe, o.ripe, M.Clamp01(rip * 1.15)),
+                    o.RipeColor(rip * 1.15 - 0.15), o.RipeColor(rip * 1.15),
                     lobes, o.dent, o.gloss, o.rnd, fxF, 0);
                 Calyx(ctx, o, top, F, nF, bF, R, g, fxF);
                 return;
@@ -1264,7 +1299,7 @@ namespace PlantForge
             Emit.Revolve(B, G, rows, segsN, centers, poleN, (r, s) =>
             {
                 double tpos = (double)r / (rows - 1);
-                V3 cl = M.MixC(o.unripe, o.ripe, M.Clamp01(rip * 1.15 - (1 - tpos) * 0.15));
+                V3 cl = o.RipeColor(rip * 1.15 - (1 - tpos) * 0.15);
                 return M.ScaleC(cl, 1 - 0.1 * lobeF[r * segsN + s] * o.lobeDepth * 3);
             }, fxF, 0);
             Calyx(ctx, o, top, F, nF, bF, R, g, fxF);
