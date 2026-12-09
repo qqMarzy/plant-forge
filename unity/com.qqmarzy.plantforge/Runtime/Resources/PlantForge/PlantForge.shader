@@ -6,10 +6,11 @@ Shader "PlantForge/Plant"
         _Tint ("Оттенок", Color) = (1, 1, 1, 1)
         _WindScale ("Сила ветра", Range(0, 3)) = 1
         _Translucency ("Просвет листьев", Range(0, 2)) = 1.2
-        _ShadowLift ("Свет в тени", Range(0, 1)) = 0.3
-        _ShadowTint ("Цвет тени", Color) = (0.8, 0.8, 1, 1)
+        _ShadowLift ("Свет в тени", Range(0, 1)) = 0.18
+        _ShadowTint ("Цвет тени", Color) = (0.86, 0.88, 1, 1)
         _Wrap ("Мягкость света", Range(0, 1)) = 0.25
         _Rim ("Свечение контура", Range(0, 1)) = 0.25
+        [Toggle] _PFClassic ("Классический свет (0.6)", Float) = 0
         [HideInInspector] _PFSel ("Подсветка: часть", Float) = -1
         [HideInInspector] _PFSelAmt ("Подсветка: сила", Range(0, 1)) = 0
         [HideInInspector] _PFMorph ("Плавный рост: доля перехода", Range(0, 1)) = 0
@@ -30,6 +31,7 @@ Shader "PlantForge/Plant"
             half4 _ShadowTint;
             half _Wrap;
             half _Rim;
+            float _PFClassic;
             float _PFSel;
             half _PFSelAmt;
             float _PFMorph;
@@ -42,7 +44,7 @@ Shader "PlantForge/Plant"
             PFVaryings o = (PFVaryings)0;
             o.positionCS = TransformWorldToHClip(P);
             o.positionWS = P; o.normalWS = N; o.color = v.color.rgb; o.uv = v.uv0.xy; o.kindRnd = v.uv0.zw;
-            o.sh = v.sh; o.sh2 = v.sh2; o.R = R; o.U = U; o.V = V; o.part = v.flex.z;
+            o.sh = v.sh; o.sh2 = v.sh2; o.R = R; o.U = U; o.V = V; o.part = float2(v.flex.z, v.color.a);
             o.extra = float4(P, 0);
             return o;
         }
@@ -96,8 +98,8 @@ Shader "PlantForge/Plant"
                     LODFadeCrossFade(i.positionCS);
                 #endif
                 half alpha = AlphaClip(s.alpha, 0.5);
-                half3 c = PFShade(i.positionCS, i.positionWS, i.extra.xyz, s.normalWS, s.albedo, s.trans, s.gloss);
-                c = PFHighlight(c, i.part);
+                half3 c = PFShade(i.positionCS, i.positionWS, i.extra.xyz, s.normalWS, s.albedo, s.trans, s.gloss, s.sharp, s.soft, s.sheen);
+                c = PFHighlight(c, i.part.x);
                 c = MixFog(c, i.extra.w);
                 return half4(c, alpha);
             }

@@ -59,13 +59,42 @@ namespace PlantForge
         public V3 min, max;
         public int lod;
         public double pxm, size;
+        // поверхность текущего органа: код для шейдера (альфа цвета вершины), множители разброса цвета, тень в кроне
+        public float surf = 1f;
+        public double cmR = 1, cmG = 1, cmB = 1, shadeK, shadeS = 1;
 
         public MeshBuilder() { Clear(); }
         public void Clear()
         {
             vc = 0; indices.Clear(); indicesImp.Clear();
             part = 0; Mat(Kind.SOLID);
+            NoSurface();
             ResetBounds();
+        }
+        /// <summary>Поверхность «как раньше»: шейдер берёт блеск из своих каналов, без разброса цвета и тени в кроне.</summary>
+        public void NoSurface() { surf = 1f; cmR = cmG = cmB = 1; shadeK = 0; }
+
+        /// <summary>Код поверхности для шейдера: −(1 + блеск + 64·чёткость + 4096·бархат + 262144·мягкость), каждое 0…63.
+        /// Отрицательный — признак новых данных (у старых мешей альфа = 1).</summary>
+        public static float SurfCode(double gloss, double sharp, double sheen, double soft)
+        {
+            int Q(double x) => (int)Math.Round(Math.Max(0, Math.Min(1, x)) * 63);
+            return -(1f + Q(gloss) + 64f * Q(sharp) + 4096f * Q(sheen) + 262144f * Q(soft));
+        }
+
+        /// <summary>Цвет с разбросом органа и тенью в кроне (по положению и нормали вершины).</summary>
+        public V3 Tone(V3 c, V3 p, V3 n)
+        {
+            double k = 1;
+            if (shadeK > 0)
+            {
+                double s = Math.Max(0.05, shadeS);
+                double radial = M.Smooth(Math.Sqrt(p.x * p.x + p.z * p.z) / (s * 0.38));
+                double high = M.Smooth((p.y / s - 0.35) / 0.6);
+                double up = n.y * 0.5 + 0.5;
+                k = 1 - shadeK * 0.6 * (1 - M.Clamp01(0.42 * radial + 0.28 * high + 0.3 * up));
+            }
+            return new V3(c.x * cmR * k, c.y * cmG * k, c.z * cmB * k);
         }
         public void ResetBounds()
         {
@@ -85,7 +114,8 @@ namespace PlantForge
             ref var q = ref verts[vc];
             q.px = (float)p.x; q.py = (float)p.y; q.pz = (float)p.z;
             q.nx = (float)n.x; q.ny = (float)n.y; q.nz = (float)n.z;
-            q.r = (float)c.x; q.g = (float)c.y; q.b = (float)c.z; q.a = 1;
+            if (cmR != 1 || cmG != 1 || cmB != 1 || shadeK > 0) c = Tone(c, p, n);
+            q.r = (float)c.x; q.g = (float)c.y; q.b = (float)c.z; q.a = surf;
             q.u = (float)u; q.v = (float)w; q.kind = kind; q.rnd = (float)rnd;
             q.fb = (float)fb; q.ff = (float)ff; q.part = part;
             q.s0 = (float)sh[0]; q.s1 = (float)sh[1]; q.s2 = (float)sh[2]; q.s3 = (float)sh[3];
@@ -370,6 +400,7 @@ namespace PlantForge
         // ---------- плод-импостер: эллипсоид на одной карточке ----------
         public static void Impostor(MeshBuilder B, V3 center, V3 axis, double R, double H, V3 col0, V3 col1, double lobes, double dent, double gloss, double rnd, double fb, double ff)
         {
+            col1 = B.Tone(col1, center, axis);              // второй цвет — с тем же разбросом и тенью, что первый (его тонирует V)
             B.Mat(Kind.IMPOSTOR, rnd, new[] { R, H, lobes, M.JsRound(M.Clamp(gloss, 0, 1) * 20) + Math.Min(0.99, Math.Max(0, dent)) }, new[] { col1.x, col1.y, col1.z, 0 });
             int i0 = B.vc;
             B.V(center, axis, col0, fb, ff, -1, -1); B.V(center, axis, col0, fb, ff, 1, -1);

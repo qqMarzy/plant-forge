@@ -9,6 +9,19 @@
 
 #define PF_PI 3.14159265
 
+// Поверхность органа (группа «Поверхность» конструктора) приходит в альфе цвета вершины:
+// −(1 + блеск + 64·чёткость + 4096·бархат + 262144·мягкость), каждое 0…63. Старые меши — альфа 1.
+// Возвращает (блеск, чёткость блика, бархат, мягкость); x < 0 — данных нет (старый меш).
+float4 PFSurfDecode(float a)
+{
+    if (a >= 0.0) return float4(-1.0, 0.5, 0.0, 0.0);
+    float p = -a - 1.0;
+    float m = floor(p / 262144.0); p -= m * 262144.0;
+    float v = floor(p / 4096.0); p -= v * 4096.0;
+    float s = floor(p / 64.0); p -= s * 64.0;
+    return float4(p, s, v, m) / 63.0;
+}
+
 struct PFAttributes
 {
     float4 positionOS : POSITION;
@@ -63,7 +76,7 @@ struct PFVaryings
     float3 U          : TEXCOORD8;
     float3 V          : TEXCOORD9;
     float4 extra      : TEXCOORD10;  // xyz — точка для тени (у карточек — их центр), w — туман
-    nointerpolation float part : TEXCOORD11;
+    nointerpolation float2 part : TEXCOORD11;      // x — номер части, y — код поверхности органа
 };
 
 float pfmod(float x, float y) { return x - y * floor(x / y); }
@@ -333,7 +346,7 @@ float3 PFVertexWorld(PFAttributes v, float3 viewPos, float3 viewDir, bool useDir
 }
 
 // ---------- поверхность: цвет, нормаль, прозрачность ----------
-struct PFSurface { float3 albedo; float3 normalWS; float alpha; float trans; float gloss; };
+struct PFSurface { float3 albedo; float3 normalWS; float alpha; float trans; float gloss; float sharp; float soft; float sheen; };
 
 PFSurface PFEvalSurface(PFVaryings i, bool front)
 {
@@ -471,11 +484,23 @@ PFSurface PFEvalSurface(PFVaryings i, bool front)
         }
         gloss = vSh.z;
     }
+    // поверхность органа из конструктора (у старых мешей — как раньше); «классический свет» её не читает
+    float4 sf = PFSurfDecode(i.part.y);
+    float sharp = 0.5, soft = 0.0, sheen = 0.0;
+    if (sf.x >= 0.0 && _PFClassic < 0.5)
+    {
+        gloss = max(gloss, sf.x);
+        sharp = sf.y; sheen = sf.z; soft = sf.w;
+        trans *= 1.0 + soft;
+    }
     o.albedo = col * _Tint.rgb;
     o.normalWS = N;
     o.alpha = alpha;
     o.trans = trans;
     o.gloss = gloss;
+    o.sharp = sharp;
+    o.soft = soft;
+    o.sheen = sheen;
     return o;
 }
 

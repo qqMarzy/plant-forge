@@ -119,6 +119,7 @@ namespace PlantForge
             new GroupDef { id = "edge", label = "Контур" },
             new GroupDef { id = "growth", label = "Рост" },
             new GroupDef { id = "color", label = "Цвет" },
+            new GroupDef { id = "surface", label = "Поверхность" },
             new GroupDef { id = "life", label = "Живость" },
         };
 
@@ -133,6 +134,21 @@ namespace PlantForge
             new ParamDef { key = key, label = label, group = "color", type = "color", def = def, hint = hint };
         static ParamDef Bool(string key, string label, string group, bool def, string hint = null) =>
             new ParamDef { key = key, label = label, group = group, type = "bool", def = def, hint = hint };
+        // поверхность органа: свет и цвет без текстур и шума — для любой части
+        static ParamDef[] Surface(double gloss, string glossHint, bool shade)
+        {
+            var l = new List<ParamDef>
+            {
+                Num("gloss", "Блеск", "surface", 0, 1, 0.01, gloss, hint: glossHint),
+                Num("sharp", "Чёткость блика", "surface", 0, 1, 0.01, 0.5, hint: "Мало — широкий мягкий отсвет (матовая, сатиновая поверхность), много — маленький яркий блик (гладкий плод, восковой лист)").Show(WhenPositive("gloss")),
+                Num("soft", "Мягкость", "surface", 0, 1, 0.01, 0, hint: "Свет рассеивается внутри: тонкий лист сильнее светится насквозь, плод и мясистый лист мягче переходят в тень и сочнее по цвету у её границы"),
+                Num("sheen", "Бархат", "surface", 0, 1, 0.01, 0, hint: "Мягкий светлый край, как у опушённого стебля или листа и у сизого налёта суккулента"),
+                Num("colorVar", "Разброс цвета", "surface", 0, 1, 0.01, 0, hint: "У каждого органа свой оттенок и светлота — без пятен и шума. Плоды, листья, лепестки перестают быть одинаковыми"),
+            };
+            if (shade) l.Add(Num("shade", "Тень внутри кроны", "surface", 0, 1, 0.01, 0, hint: "Чем глубже в кроне, ближе к оси и ниже — тем темнее; снаружи и сверху — светлее. Объём без полигонов"));
+            return l.ToArray();
+        }
+
         static Func<Func<string, object>, bool> WhenAttach(params string[] modes) => p => Array.IndexOf(modes, p("attach") as string) >= 0;
         static Func<Func<string, object>, bool> WhenPositive(string key) => p => AsNum(p(key)) > 0;
         static ParamDef Show(this ParamDef d, Func<Func<string, object>, bool> f) { d.show = f; return d; }
@@ -204,9 +220,10 @@ namespace PlantForge
                     Col("color", "Основной цвет", "#8f9c6c"),
                     Col("colorYoung", "Молодой побег", "#a9b872"),
                     Num("bark", "Кора", "color", 0, 1, 0.01, 0, hint: "Трещины коры рисует шейдер — полигонов не добавляет"),
-
+                }.Concat(Surface(0, "Глянец кожицы: у стебля обычно ноль, у кактуса и мясистых побегов — немного", true)).Concat(new[]
+                {
                     Num("sway", "Гибкость на ветру", "life", 0, 1, 0.01, 0.5),
-                },
+                }).ToList(),
             },
             ["leaf"] = new TypeDef
             {
@@ -248,11 +265,13 @@ namespace PlantForge
                     Num("edgeTint", "Окраска по краю", "color", 0, 1, 0.01, 0, hint: "Цвет кончика заходит на края пластины и густеет к кончику — как розовая кайма у эхеверии"),
                     Num("youth", "Молодой цвет у взрослого", "color", 0, 1, 0.01, 0, curve: true, hint: "Доля цвета «Молодой лист», которая остаётся у выросшего листа. С кривой по положению — светлые молодые листья в центре розетки или у верхушки"),
                     Num("veins", "Жилки", "color", 0, 1, 0.01, 0.5),
-                    Num("shade", "Тень внутри кроны", "color", 0, 1, 0.01, 0, hint: "Листья в глубине кроны, у ствола и смотрящие вниз темнее, снаружи и сверху — светлее. Крона читается объёмной; стоит ноль полигонов"),
+                }.Concat(Surface(0, "Восковой глянец пластины: у большинства листьев ноль, у толстых гладких — немного", false)).Concat(new[]
+                {
+                    Num("shade", "Тень внутри кроны", "surface", 0, 1, 0.01, 0, hint: "Листья в глубине кроны, у ствола и смотрящие вниз темнее, снаружи и сверху — светлее. Крона читается объёмной; стоит ноль полигонов"),
 
                     Num("irregular", "Неровность", "life", 0, 1, 0.01, 0.5, hint: "Скрутка, изгиб вбок и разные половинки — чтобы листья не были одинаковыми"),
                     Num("sway", "Трепет на ветру", "life", 0, 1, 0.01, 0.5),
-                },
+                }).ToList(),
             },
             ["flower"] = new TypeDef
             {
@@ -292,10 +311,11 @@ namespace PlantForge
                     Col("centerColor", "Серединка", "#c99c50"),
                     Col("sepalColor", "Чашелистики", "#8f9c6c"),
                     Num("veins", "Прожилки", "color", 0, 1, 0.01, 0.3),
-
+                }.Concat(Surface(0, "Глянец лепестков: у лютика — много, у большинства цветков — ноль", false)).Concat(new[]
+                {
                     Num("irregular", "Неровность лепестков", "life", 0, 1, 0.01, 0.5),
                     Num("sway", "Трепет на ветру", "life", 0, 1, 0.01, 0.4),
-                },
+                }).ToList(),
             },
             ["fruit"] = new TypeDef
             {
@@ -329,11 +349,11 @@ namespace PlantForge
                     Col("turnColor", "Цвет при созревании", "#d99a3c").Show(WhenPositive("turn")),
                     Col("stalkColor", "Плодоножка и чашечка", "#7f9256"),
                     Col("awnColor", "Ости", "#d8c690").Show(WhenPositive("awn")),
-                    Num("gloss", "Блеск", "color", 0, 1, 0.01, 0.3),
-
+                }.Concat(Surface(0.3, "Глянец кожицы: томат, вишня — много; яблоко — средне; персик, тыква — мало", true)).Concat(new[]
+                {
                     Num("irregular", "Неровность", "life", 0, 1, 0.01, 0.4),
                     Num("sway", "Качание на ветру", "life", 0, 1, 0.01, 0.4),
-                },
+                }).ToList(),
             },
             ["spines"] = new TypeDef
             {
