@@ -46,6 +46,7 @@ namespace PlantForge
         public Seg[] segs;
         public double[] cum;
         public double finalLen, radius, tip, ribDepth, ribPhase, cap, flare, swell, curvature, bendAz, gravity, nod;
+        public double point, smoothJoin;
         public List<double[]> profile;
         public int ribs;
         public V3 colBase, col, colYoung;
@@ -60,6 +61,11 @@ namespace PlantForge
             twist, lateral, asym, angJ, phase, sway, tipAmount, tint, teethCode, lobeCode, notch, heart, veins,
             widest, pointy, edgeTint, youth;
         public int cluster;
+        // форма 0.7: кончик, ушки, пальчатые лопасти, вырезы, отверстия, жилки, излом черешка
+        public double acumen, hShape, hAng, sinus, palmSpread, palmDepth, palmLen, splitDepth, splitWidth, holeSize, holePos, holeLen,
+            cutJitter, veinAngle, veinCurve, relief, petioleBend, bladeAngle;
+        public int palm, splits, holes, veinCount;
+        public LeafShape shape;   // форма 0.7 с таблицей охвата — один раз на лист (см. Build.LeafShapeOf)
         public V3 col, light, young, tipCol;
         public override double SwellDur => dur != 0 ? dur : 0.5;
     }
@@ -242,6 +248,7 @@ namespace PlantForge
             };
             o.ribPhase = rng.Range(0, M.TAU);
             o.cap = P.N("cap"); o.flare = P.N("flare"); o.swell = P.N("swell");
+            o.point = P.N("point"); o.smoothJoin = P.N("smoothJoin");
             o.curvature = P.N("curvature");
             o.bendAz = rng.Range(0, M.TAU);
             o.gravity = P.N("gravity"); o.nod = P.N("nod");
@@ -390,6 +397,19 @@ namespace PlantForge
             o.notch = P.N("notch"); o.heart = P.N("heart"); o.veins = P.N("veins"); o.rnd = rng.Next();
             o.cluster = P.I("cluster"); o.widest = P.N("widest"); o.pointy = P.N("pointy");
             o.edgeTint = P.N("edgeTint"); o.youth = P.N("youth");
+            // форма 0.7 — без новых случайных чисел: у старых видов листья те же
+            // уточнения читаем, только когда включено то, что они уточняют: листьев тысячи, а параметр без дела — лишняя работа
+            o.acumen = P.N("acumen");
+            if (o.heart > 0) { o.hShape = P.N("heartShape"); o.hAng = P.N("heartAngle"); o.sinus = P.N("sinus"); }
+            o.palm = P.I("palm");
+            if (o.palm > 0) { o.palmSpread = P.N("palmSpread"); o.palmDepth = P.N("palmDepth"); o.palmLen = P.N("palmLen"); }
+            o.splits = P.I("splits");
+            if (o.splits > 0) { o.splitDepth = P.N("splitDepth"); o.splitWidth = P.N("splitWidth"); }
+            o.holes = P.I("holes");
+            if (o.holes > 0) { o.holeSize = P.N("holeSize"); o.holePos = P.N("holePos"); o.holeLen = P.N("holeLen"); }
+            if (o.splits > 0 || o.holes > 0) o.cutJitter = P.N("cutJitter");
+            o.veinCount = P.I("veinCount"); o.veinAngle = P.N("veinAngle"); o.veinCurve = P.N("veinCurve");
+            o.relief = P.N("relief"); o.petioleBend = P.N("petioleBend"); o.bladeAngle = P.N("bladeAngle");
             return o;
         }
 

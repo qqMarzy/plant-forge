@@ -131,6 +131,10 @@ namespace PFDev
                 case "play": EditorApplication.isPlaying = true; return "play";
                 case "stop": EditorApplication.isPlaying = false; return "stop";
                 case "save": UnityEditor.SceneManagement.EditorSceneManager.SaveOpenScenes(); AssetDatabase.SaveAssets(); return "saved";
+                // убрать свой черновик из папки разработки (в корзину системы — восстановимо); чужое не трогаем
+                case "trash":
+                    if (a.Count < 2 || !a[1].StartsWith("Assets/PFDev/") || a[1].Contains("..")) return "refused: only Assets/PFDev/…";
+                    return AssetDatabase.MoveAssetToTrash(a[1]) ? "trashed " + a[1] : "not found " + a[1];
                 default: return "unknown command " + a[0];
             }
         }

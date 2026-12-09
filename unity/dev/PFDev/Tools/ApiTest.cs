@@ -52,7 +52,12 @@ namespace PFDev
             {
                 presets = AssetDatabase.FindAssets("t:PlantSpecies", new[] { PresetsFolder })
                     .Select(g => AssetDatabase.LoadAssetAtPath<PlantSpecies>(AssetDatabase.GUIDToAssetPath(g))).Where(s => s).OrderBy(s => s.name).ToList();
-                Check(presets.Count == 8, "пресеты найдены", string.Join(", ", presets.Select(s => s.name)));
+                Check(presets.Count == 9, "пресеты найдены", string.Join(", ", presets.Select(s => s.name)));
+                // зерно, заданное в Create, должно дойти до растения: если GrowingPlant меняет его сам (правка в проекте),
+                // проверки повторяемости (одинаковые меши при одинаковом зерне) теряют смысл — предупредить сразу
+                var probe = GrowingPlant.Create(presets[0], 12345, 0.5f, GrowthMode.External, Origin + new Vector3(0, 0, -50), Quaternion.identity);
+                if (probe.seed != 12345) log.Append($"  ⚠ зерно из Create не дошло до растения (стало {probe.seed}) — GrowingPlant меняет его сам; проверки повторяемости ниже не сравнимы\n");
+                Object.Destroy(probe.gameObject);
                 var daisy = Preset("Ромашка");
                 var tomato = Preset("Томат");
                 Create(daisy);
@@ -84,6 +89,64 @@ namespace PFDev
             log.Append($"API TEST: {pass} passed, {fail} failed, console errors {errors}, {sw.Elapsed.TotalSeconds:F1} s\n");
             Harness.Append("result.log", log.ToString());
             return $"{pass} passed, {fail} failed, console errors {errors}";
+        }
+
+        // ---------- отладка: растения, которые после остановки не доводятся точно ----------
+        public static string ProbeSettle(string species = "Ромашка", int n = 12)
+        {
+            if (!EditorApplication.isPlaying) return "not playing";
+            cam = Camera.main;
+            if (!cam) return "no camera";
+            var sb = new StringBuilder("SETTLE PROBE " + species + "\n");
+            bool wasPaused = EditorApplication.isPaused;
+            EditorApplication.isPaused = true;
+            var hidden = Object.FindObjectsByType<GrowingPlant>().Select(q => q.gameObject).Where(g => g.activeSelf).ToList();
+            foreach (var g in hidden) g.SetActive(false);
+            var camPos = cam.transform.position; var camRot = cam.transform.rotation;
+            cam.transform.SetPositionAndRotation(Origin + new Vector3(0, 1.6f, 0), Quaternion.Euler(8, 0, 0));
+            int bad = 0;
+            try
+            {
+                var sp = AssetDatabase.FindAssets("t:PlantSpecies", new[] { PresetsFolder })
+                    .Select(g => AssetDatabase.LoadAssetAtPath<PlantSpecies>(AssetDatabase.GUIDToAssetPath(g))).First(q => q && q.name == species);
+                for (int k = 0; k < n; k++)
+                {
+                    float g0 = 0.1f + 0.06f * k;
+                    var x = New(sp, 100 + k, g0, k % 2 == 0 ? GrowthMode.Auto : GrowthMode.External, 3);
+                    double days = x.GrowthDuration;
+                    if (x.Mode == GrowthMode.Auto) { x.daysPerSecond = (float)(days / 10); Frames(25); x.PauseGrowth(); Frames(50); }
+                    else for (int i = 1; i <= 120; i++) { if (i % 15 == 0) x.AdvanceAge(0.002 * days); Frames(1); }
+                    int rb = 0; x.Rebuilt += () => rb++;
+                    bool ok = false; int f = 0;
+                    for (; f < 300 && !ok; f++) { ok = Exact(x, x.LodForCamera(cam)); if (!ok) Frames(1); }
+                    if (!ok)
+                    {
+                        bad++;
+                        var T = (double[])fBuilt.GetValue(x); var A = (double[])fMorphA.GetValue(x);
+                        var pb = (double[])fPendB.GetValue(x); var d = (bool[])fDirty.GetValue(x);
+                        var gd = typeof(GrowingPlant).GetField("growDir", BindingFlags.Instance | BindingFlags.NonPublic);
+                        var ma = typeof(GrowingPlant).GetField("movedAt", BindingFlags.Instance | BindingFlags.NonPublic);
+                        var la = typeof(GrowingPlant).GetField("lastAge", BindingFlags.Instance | BindingFlags.NonPublic);
+                        sb.Append($"  ✘ {x.Mode} seed {x.seed} рост {x.Growth:R} возраст {x.AgeDays:R} LOD камеры {x.LodForCamera(cam)}, сборок за 300 кадров {rb}; " +
+                                  $"growDir {gd?.GetValue(x)} movedAt {ma?.GetValue(x)} now {Time.unscaledTime} lastAge {la?.GetValue(x)} paused {x.IsGrowthPaused}\n");
+                        for (int l = 0; l < 4; l++) sb.Append($"     LOD{l}: built {T[l]:R} morphA {A[l]:R} pendB {pb[l]:R} dirty {d[l]} Δ {T[l] - x.AgeDays:R}\n");
+                    }
+                    else sb.Append($"  ✔ {x.Mode} seed {x.seed} рост {x.Growth:0.####}: точно за {f} кадров\n");
+                    Destroy(x);
+                }
+            }
+            catch (Exception e) { sb.Append("  исключение: ").Append(e).Append('\n'); }
+            finally
+            {
+                foreach (var g in made) if (g) Object.Destroy(g);
+                made.Clear();
+                Frames(1);
+                foreach (var g in hidden) if (g) g.SetActive(true);
+                cam.transform.SetPositionAndRotation(camPos, camRot);
+                EditorApplication.isPaused = wasPaused;
+            }
+            Harness.Append("result.log", sb.ToString());
+            return $"{bad} of {n} not settled";
         }
 
         // ---------- 1. создание из кода ----------

@@ -5,7 +5,8 @@
 - `Harness/` — читает команды из `<проект>/PFDev/cmd.txt` (по строке на команду) и пишет журналы в ту же папку:
   `compile.log` (ошибки компиляции), `console.log` (консоль), `result.log` (ответы), `beat.txt` (жив ли редактор).
   Команды: `refresh` (импорт изменённых файлов + Refresh; остальные строки выполнятся после перезагрузки кода),
-  `reimport <путь>`, `invoke <Тип> <Метод> [аргументы]`, `shaders <имя>…`, `console`, `clear`, `menu <путь>`, `play`, `stop`, `save`.
+  `reimport <путь>`, `invoke <Тип> <Метод> [аргументы]`, `shaders <имя>…`, `console`, `clear`, `menu <путь>`, `play`, `stop`, `save`,
+  `trash <путь>` (свой черновик из `Assets/PFDev/…` — в корзину системы; другие пути отклоняются).
 - `Tools/Parity.cs` — сверка C#-ядра с JS-эталоном: `node unity/tools/parity-ref.mjs > <проект>/PFDev/parity-ref.json`,
   затем `invoke PFDev.Parity Run` → `PFDev/parity.txt`. Ядро 0.4 совпадало с JS 0.3 до бита (72/72); после этого
   C# развивается дальше (облака листвы у лиан), и сверка нужна только для частей, которые не менялись.
@@ -46,6 +47,12 @@
   должны видеть пурпурный фон → `shots/terrain/`.
 - `Tools/ApiTest.cs` — автотесты публичного API растения (создание, возраст, состояние, события, повторяемость формы,
   все виды): в Play Mode `invoke PFDev.ApiTest Run` → `result.log`. Кадры гонит сам (`EditorApplication.Step`).
+  Если `GrowingPlant` в проекте сам меняет зерно (правка в `Awake`), тест предупреждает: проверки повторяемости тогда не сравнимы.
+  `invoke PFDev.ApiTest ProbeSettle Ромашка 12` — растения в Auto (рост, пауза) и External (ступени), доводятся ли точно; при сбое —
+  состояние каждого уровня (собранный возраст, вторая форма, ждущая пара).
+- Листья 0.7: образцы — `Assets/PFDev/Variants/Листья` (`unity/dev/scripts/leaf-specimens.py` пересобирает их и задание
+  `stand-jobs/leaf-gallery.json`: вид сверху на каждый лист); пресет «Монстера» — `unity/dev/scripts/monstera.py <файл>`.
+  Задание `stand-jobs/acceptance-0.7.json` — девять видов, крупные планы стыков томата, монстера.
 - `Tools/Pump.cs` — кадры Play Mode по одному, когда редактор их сам не гонит (экран выключен, окно не в фокусе):
   `invoke PFDev.Pump Start 1520`; время шага — стоимость кадра (`PUMP: …` в `result.log`).
 - `Tools/PlayerBuild.cs` + `Examples/PlayerApiSmoke.cs` — проверка API в собранной игре: `invoke PFDev.PlayerBuild Build`

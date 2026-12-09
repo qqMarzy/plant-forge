@@ -15,6 +15,7 @@ namespace PlantForge
             new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 3),
             new VertexAttributeDescriptor(VertexAttribute.TexCoord2, VertexAttributeFormat.Float32, 4),
             new VertexAttributeDescriptor(VertexAttribute.TexCoord3, VertexAttributeFormat.Float32, 4),
+            new VertexAttributeDescriptor(VertexAttribute.TexCoord7, VertexAttributeFormat.Float32, 4),
         };
         // плавный рост: второй поток — та же сетка в возрасте «сейчас» (шейдер ведёт её к форме «на вырост»)
         static readonly VertexAttributeDescriptor[] LayoutMorph =
@@ -29,6 +30,7 @@ namespace PlantForge
             new VertexAttributeDescriptor(VertexAttribute.TexCoord4, VertexAttributeFormat.Float32, 4, 1),
             new VertexAttributeDescriptor(VertexAttribute.TexCoord5, VertexAttributeFormat.Float32, 4, 1),
             new VertexAttributeDescriptor(VertexAttribute.TexCoord6, VertexAttributeFormat.Float32, 4, 1),
+            new VertexAttributeDescriptor(VertexAttribute.TexCoord7, VertexAttributeFormat.Float32, 4),
         };
         /// <summary>Вершина второго потока: положение «сейчас» (w = 2 — данные есть), нормаль и первый размер,
         /// u, рычаг ветра, трепет и второй размер (карточка: полуширина/полувысота, плод: радиус/высота, лента: радиус).</summary>
