@@ -2,7 +2,7 @@
 import json, copy
 import os
 HERE=os.path.dirname(os.path.abspath(__file__))
-SRC=os.path.join(HERE,'../../com.qqmarzy.plantforge/Presets/Томат.plant')
+SRC=os.path.join(HERE,'../PFDev/Variants/Томат A (0.6).plant')  # пресет 0.6 (в пакете с 0.6.1-preview.2 — новый томат)
 OUT=os.path.join(HERE,'../PFDev/Variants/')
 A=json.load(open(SRC))
 def walk(p,f):
