@@ -14,14 +14,19 @@ namespace PFDev
 {
     public static class Bench
     {
-        public static string Gen(int n)
+        public static string Gen(int n) => GenFor(n, Shots.All);
+        /// <summary>То же для своих видов: ids через запятую (варианты для сравнения).</summary>
+        public static string Ids(int n, string ids) => GenFor(n, ids.Split(','));
+
+        static string GenFor(int n, IEnumerable<string> ids)
         {
             var log = new List<string> { $"GEN BENCH median of {n} (generator {Builder.GeneratorVersion})" };
-            double totalMs = 0;
-            foreach (var id in Shots.All)
+            double totalMs = 0; int count = 0;
+            foreach (var id in ids)
             {
                 var sp = Shots.Find(id);
-                if (!sp) continue;
+                if (!sp) { log.Add($"{id}: не найден"); continue; }
+                count++;
                 foreach (var growth in new[] { 1.0, 0.5 })
                 {
                     var sw = new Stopwatch();
@@ -62,7 +67,7 @@ namespace PFDev
                             $"alloc compile {compKB:F0} KB, LOD0–3 {string.Join(" / ", allocKB.Select(x => x.ToString("F0")))} KB");
                 }
             }
-            log.Add($"Σ adult build, all 8: {totalMs:F1} ms; managed heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB, Unity alloc {Profiler.GetTotalAllocatedMemoryLong() / 1048576.0:F0} MB");
+            log.Add($"Σ adult build, all {count}: {totalMs:F1} ms; managed heap {GC.GetTotalMemory(false) / 1048576.0:F1} MB, Unity alloc {Profiler.GetTotalAllocatedMemoryLong() / 1048576.0:F0} MB");
             return string.Join("\n", log);
         }
 

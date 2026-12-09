@@ -6,10 +6,11 @@ Shader "PlantForge/PlantImpostor"
         _Tint ("Оттенок", Color) = (1, 1, 1, 1)
         _WindScale ("Сила ветра", Range(0, 3)) = 1
         _Translucency ("Просвет", Range(0, 2)) = 1
-        _ShadowLift ("Свет в тени", Range(0, 1)) = 0.3
-        _ShadowTint ("Цвет тени", Color) = (0.8, 0.8, 1, 1)
+        _ShadowLift ("Свет в тени", Range(0, 1)) = 0.18
+        _ShadowTint ("Цвет тени", Color) = (0.86, 0.88, 1, 1)
         _Wrap ("Мягкость света", Range(0, 1)) = 0.25
         _Rim ("Свечение контура", Range(0, 1)) = 0.25
+        [Toggle] _PFClassic ("Классический свет (0.6)", Float) = 0
         [HideInInspector] _PFSel ("Подсветка: часть", Float) = -1
         [HideInInspector] _PFSelAmt ("Подсветка: сила", Range(0, 1)) = 0
         [HideInInspector] _PFMorph ("Плавный рост: доля перехода", Range(0, 1)) = 0
@@ -30,6 +31,7 @@ Shader "PlantForge/PlantImpostor"
             half4 _ShadowTint;
             half _Wrap;
             half _Rim;
+            float _PFClassic;
             float _PFSel;
             half _PFSelAmt;
             float _PFMorph;
@@ -47,7 +49,7 @@ Shader "PlantForge/PlantImpostor"
             nointerpolation float4 sh2 : TEXCOORD4;
             nointerpolation float3 center : TEXCOORD5;
             nointerpolation float3 axis : TEXCOORD6;
-            nointerpolation float2 partScale : TEXCOORD7;
+            nointerpolation float3 partScale : TEXCOORD7;   // x — часть, y — масштаб, z — код поверхности
             float fog : TEXCOORD8;
         };
 
@@ -75,7 +77,7 @@ Shader "PlantForge/PlantImpostor"
             float3 U = cross(V, R);
             o.positionWS = C + (R * v.uv0.x + U * v.uv0.y) * rr;
             o.center = C; o.axis = axisWS; o.color = v.color.rgb; o.uv = v.uv0; o.sh = v.sh; o.sh2 = v.sh2;
-            o.partScale = float2(v.flex.z, sc);
+            o.partScale = float3(v.flex.z, sc, v.color.a);
             return o;
         }
 
@@ -176,8 +178,18 @@ Shader "PlantForge/PlantImpostor"
                 float lD = i.sh.z - floor(i.sh.z), dent = frac(i.sh.w), gloss = floor(i.sh.w) / 20.0;
                 col *= 1.0 - 0.3 * lf * lD;
                 col *= 1.0 - dent * 0.35 * (1.0 - smoothstep(-1.0, -0.72, pe.z));
+                float4 sf = PFSurfDecode(i.partScale.z);
+                half sharp = 0.5, soft = 0.0, sheen = 0.0;
+                if (sf.x >= 0.0 && _PFClassic < 0.5)
+                {
+                    gloss = max(gloss, sf.x); sharp = sf.y; sheen = sf.z; soft = sf.w;
+                    // кожица не идеальна: плавные пологие неровности (не шум) — блик живой, а не точка на шаре
+                    float3 q = pe * 2.3 + i.uv.w * 17.0;
+                    float3 g = float3(sin(q.y * 2.1 + q.z * 1.3), sin(q.z * 1.7 + q.x * 2.4), sin(q.x * 1.9 + q.y * 1.6));
+                    N = normalize(N + (g - N * dot(g, N)) * 0.045);
+                }
                 col *= _Tint.rgb;
-                half3 c = PFShade(i.positionCS, hit, hit + N * 0.002, N, col, 0.25, gloss);
+                half3 c = PFShade(i.positionCS, hit, hit + N * 0.002, N, col, 0.25 * (1.0 + soft), gloss, sharp, soft, sheen);
                 c = PFHighlight(c, i.partScale.x);
                 c = MixFog(c, i.fog);
                 return half4(c, alpha);

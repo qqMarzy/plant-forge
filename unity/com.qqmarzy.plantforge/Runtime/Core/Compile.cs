@@ -19,6 +19,8 @@ namespace PlantForge
         public Part part;
         public int pi;                 // номер части (для подсветки и разбора треугольников)
         public double birth, end, rnd;
+        // поверхность органа (группа «Поверхность»): блеск, чёткость блика, мягкость, бархат, разброс цвета, тень в кроне
+        public double gloss, sharp = 0.5, soft, sheen, colorVar, shade;
         public List<Kid> kids;         // есть у осей и цветков
         /// <summary>Длительность для утолщения узла (как «dur || budDur || 0.5» в эталоне).</summary>
         public abstract double SwellDur { get; }
@@ -56,7 +58,7 @@ namespace PlantForge
     {
         public double dur, length, width, shapeA, shapeB, petiole, petioleWidth, thickness, fold, droop, curl, wave,
             twist, lateral, asym, angJ, phase, sway, tipAmount, tint, teethCode, lobeCode, notch, heart, veins,
-            widest, pointy, shade, edgeTint, youth;
+            widest, pointy, edgeTint, youth;
         public int cluster;
         public V3 col, light, young, tipCol;
         public override double SwellDur => dur != 0 ? dur : 0.5;
@@ -80,7 +82,7 @@ namespace PlantForge
     public sealed class FruitOrgan : Organ
     {
         public double dur, ripenStart, ripenDur, size, elong, lobeDepth, point, dent, stalk, hang, calyxSize, sway,
-            lobePhase, squash, tilt, calyxRot, awn, gloss, turn;
+            lobePhase, squash, tilt, calyxRot, awn, turn;
         public int lobes, calyx, grains;
         public V3 unripe, ripe, stalkCol, awnCol, turnCol;
         /// <summary>Цвет созревания t (0 — незрелый, 1 — спелый): прямо или через промежуточный цвет.</summary>
@@ -174,6 +176,7 @@ namespace PlantForge
             uint useed = unchecked((uint)seed);
             uint rootSeed = Hash.Mix(useed, Hash.Str(species.root.id));
             var root = CompileAxis(ctx, species.root, rootSeed, 0, 0, true);
+            Surface(new Reader(species.root, rootSeed, 0), root);
             return new PlantInstance { species = species, seed = useed, root = root, days = root.end, partIndex = ctx.partIndex, organs = ctx.count, overflow = ctx.overflow };
         }
 
@@ -181,15 +184,25 @@ namespace PlantForge
         {
             if (ctx.count >= MAX_ORGANS) { ctx.overflow = true; return null; }
             ctx.count++;
+            Organ o = null;
             switch (part.type)
             {
-                case "axis": return CompileAxis(ctx, part, seed, pos, birth, false);
-                case "leaf": return CompileLeaf(ctx, part, seed, pos, birth);
-                case "flower": return CompileFlower(ctx, part, seed, pos, birth);
-                case "fruit": return CompileFruit(ctx, part, seed, pos, birth);
-                case "spines": return CompileSpines(ctx, part, seed, pos, birth);
+                case "axis": o = CompileAxis(ctx, part, seed, pos, birth, false); break;
+                case "leaf": o = CompileLeaf(ctx, part, seed, pos, birth); break;
+                case "flower": o = CompileFlower(ctx, part, seed, pos, birth); break;
+                case "fruit": o = CompileFruit(ctx, part, seed, pos, birth); break;
+                case "spines": o = CompileSpines(ctx, part, seed, pos, birth); break;
             }
-            return null;
+            if (o != null) Surface(new Reader(part, seed, pos), o);
+            return o;
+        }
+
+        // поверхность: читается без новых случайных чисел — форма и случайности органа те же, что раньше
+        static void Surface(Reader P, Organ o)
+        {
+            if (o.kind == OrganKind.Spines) return;
+            o.gloss = P.N("gloss"); o.sharp = P.N("sharp"); o.soft = P.N("soft"); o.sheen = P.N("sheen"); o.colorVar = P.N("colorVar");
+            o.shade = o.kind == OrganKind.Flower ? 0 : P.N("shade");
         }
 
         // ---------- ось ----------
@@ -375,7 +388,7 @@ namespace PlantForge
             o.tipCol = ctx.Conv(P.Raw("tipColor")); o.tipAmount = P.N("tipAmount"); o.tint = rng.Next() * 0.15;
             o.teethCode = EdgeCode(P.N("teeth"), P.N("teethDepth")); o.lobeCode = EdgeCode(P.N("lobes"), P.N("lobeDepth"));
             o.notch = P.N("notch"); o.heart = P.N("heart"); o.veins = P.N("veins"); o.rnd = rng.Next();
-            o.cluster = P.I("cluster"); o.widest = P.N("widest"); o.pointy = P.N("pointy"); o.shade = P.N("shade");
+            o.cluster = P.I("cluster"); o.widest = P.N("widest"); o.pointy = P.N("pointy");
             o.edgeTint = P.N("edgeTint"); o.youth = P.N("youth");
             return o;
         }
@@ -454,7 +467,7 @@ namespace PlantForge
             o.squash = 1 + rng.Signed() * 0.08 * irr;
             o.tilt = rng.Signed() * 0.25 * irr;
             o.calyxRot = rng.Range(0, M.TAU);
-            o.grains = P.I("grains"); o.awn = P.N("awn"); o.awnCol = ctx.Conv(P.Raw("awnColor")); o.gloss = P.N("gloss");
+            o.grains = P.I("grains"); o.awn = P.N("awn"); o.awnCol = ctx.Conv(P.Raw("awnColor"));
             o.turn = P.N("turn"); o.turnCol = ctx.Conv(P.Raw("turnColor"));
             o.rnd = rng.Next();
             return o;
