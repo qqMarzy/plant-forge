@@ -1,0 +1,60 @@
+{
+ "format": "plant-forge/species@1",
+ "id": "leaf-peltate",
+ "name": "Лист · щитовидный",
+ "about": "Образец листа для проверки генератора 0.7",
+ "root": {
+  "id": "peltate-st",
+  "type": "axis",
+  "name": "Черенок",
+  "params": {
+   "length": 0.1,
+   "internodes": 1,
+   "thickness": 0.008,
+   "tip": 0.7,
+   "cap": 0.3,
+   "curvature": 0,
+   "gravity": 0,
+   "delay": 0,
+   "duration": 1,
+   "colorBase": "#55703c",
+   "color": "#5f7a42",
+   "colorYoung": "#7a9550",
+   "sway": 0
+  },
+  "children": [
+   {
+    "id": "peltate-lf",
+    "type": "leaf",
+    "name": "Лист",
+    "params": {
+     "attach": "tip",
+     "count": 1,
+     "angle": 8,
+     "length": 0.34,
+     "petiole": 0.45,
+     "petioleWidth": 0.0032,
+     "width": 0.5,
+     "widest": 0.45,
+     "pointy": 0.1,
+     "thickness": 0.02,
+     "fold": 0.0,
+     "droop": 6,
+     "curl": 0.0,
+     "wave": 0.0,
+     "veins": 0.6,
+     "delay": 0,
+     "duration": 1.0,
+     "sway": 0.0,
+     "color": "#3f6a32",
+     "colorLight": "#7fa060",
+     "colorYoung": "#8db560",
+     "heart": 0.9,
+     "sinus": 0.0,
+     "bladeAngle": 80
+    },
+    "children": []
+   }
+  ]
+ }
+}

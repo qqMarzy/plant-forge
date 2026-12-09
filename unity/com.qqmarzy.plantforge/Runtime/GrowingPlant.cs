@@ -757,7 +757,12 @@ namespace PlantForge
                 return true;
             }
             double target = Target(age, days, lead);
-            if (!dirty[job] && (builtAge[job] == target || !double.IsNaN(pendB[job]))) return false;
+            if (!dirty[job])
+            {
+                // рост стоит — нужна точная форма: и при собранной заранее паре (её ключевой кадр уже не наступит)
+                if (growDir == 0) { if (Math.Abs(age - builtAge[job]) <= 1e-9 && double.IsNaN(morphA[job]) && double.IsNaN(pendB[job])) return false; }
+                else if (builtAge[job] == target || !double.IsNaN(pendB[job])) return false;
+            }
             BuildLod(job, age, target, Env());
             return true;
         }

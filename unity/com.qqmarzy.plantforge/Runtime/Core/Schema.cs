@@ -117,6 +117,8 @@ namespace PlantForge
             new GroupDef { id = "form", label = "Размер и форма" },
             new GroupDef { id = "bend", label = "Изгиб" },
             new GroupDef { id = "edge", label = "Контур" },
+            new GroupDef { id = "cuts", label = "Разрезы и отверстия" },
+            new GroupDef { id = "veins", label = "Жилки и рельеф" },
             new GroupDef { id = "growth", label = "Рост" },
             new GroupDef { id = "color", label = "Цвет" },
             new GroupDef { id = "surface", label = "Поверхность" },
@@ -126,8 +128,8 @@ namespace PlantForge
         // ---------- конструкторы описаний ----------
         static ParamDef Num(string key, string label, string group, double min, double max, double step, double def, string unit = "", bool vary = false, bool curve = false, string hint = null) =>
             new ParamDef { key = key, label = label, group = group, type = "number", min = min, max = max, step = step, def = def, unit = unit, vary = vary, curve = curve, hint = hint };
-        static ParamDef Int(string key, string label, string group, double min, double max, double def, string hint = null) =>
-            new ParamDef { key = key, label = label, group = group, type = "int", min = min, max = max, step = 1, def = def, hint = hint };
+        static ParamDef Int(string key, string label, string group, double min, double max, double def, string hint = null, bool vary = false, bool curve = false) =>
+            new ParamDef { key = key, label = label, group = group, type = "int", min = min, max = max, step = 1, def = def, hint = hint, vary = vary, curve = curve };
         static ParamDef Ang(string key, string label, string group, double min, double max, double step, double def, bool vary = false, bool curve = false, string hint = null) =>
             new ParamDef { key = key, label = label, group = group, type = "angle", min = min, max = max, step = step, def = def, unit = "°", vary = vary, curve = curve, hint = hint };
         static ParamDef Col(string key, string label, string def, string hint = null) =>
@@ -151,6 +153,8 @@ namespace PlantForge
 
         static Func<Func<string, object>, bool> WhenAttach(params string[] modes) => p => Array.IndexOf(modes, p("attach") as string) >= 0;
         static Func<Func<string, object>, bool> WhenPositive(string key) => p => AsNum(p(key)) > 0;
+        static Func<Func<string, object>, bool> WhenAnyPositive(params string[] keys) => p => keys.Any(k => AsNum(p(k)) > 0);
+        static Func<Func<string, object>, bool> WhenAllPositive(params string[] keys) => p => keys.All(k => AsNum(p(k)) > 0);
         static ParamDef Show(this ParamDef d, Func<Func<string, object>, bool> f) { d.show = f; return d; }
 
         // ---------- расположение (для всех частей, кроме корневой) ----------
@@ -200,6 +204,7 @@ namespace PlantForge
                     Int("ribs", "Рёбра", "form", 0, 32, 0, "0 — круглое сечение, как у стебля; 8–20 — кактус"),
                     Num("ribDepth", "Глубина рёбер", "form", 0, 0.6, 0.01, 0.15),
                     Num("cap", "Округлость верхушки", "form", 0, 1.5, 0.01, 0.3),
+                    Num("point", "Заострённая верхушка", "form", 0, 1, 0.01, 0.6, hint: "Кончик оси, на котором ничего не растёт, сужается в почку, а не обрывается срезом"),
                     Num("flare", "Расширение у основания", "form", 0, 1.5, 0.01, 0),
                     Num("swell", "Утолщения в узлах", "form", 0, 0.6, 0.01, 0.15),
                     Num("pipe", "Толщина от веток", "form", 0, 1, 0.01, 0, hint: "Правило да Винчи: ниже каждой ветки ось толще ровно на неё. Ствол сам утолщается вместе с кроной, а ветка никогда не толще ствола"),
@@ -212,6 +217,7 @@ namespace PlantForge
                     Num("sag", "Прогиб под плодами", "bend", 0, 1, 0.01, 0, hint: "Ось клонится под весом своих плодов: чем они тяжелее, а ось тоньше, тем сильнее. Плоды ещё маленькие — ось прямая"),
                     Ang("coil", "Завиток на конце", "bend", 0, 720, 5, 0, hint: "Кончик закручивается улиткой: усики, молодой папоротник"),
                     Ang("helix", "Закрутка спиралью", "bend", 0, 1440, 5, 0, hint: "Плоскость изгиба поворачивается вдоль оси — изгиб и завиток становятся пружиной"),
+                    Num("smoothJoin", "Плавное отхождение", "bend", 0, 1, 0.01, 0.4, hint: "Ветка выходит из родителя по дуге, вдоль него, а не под углом сразу — стык без излома"),
 
                     Num("delay", "Задержка появления", "growth", 0, 60, 0.05, 0.2, "дн", true, true),
                     Num("duration", "Время роста", "growth", 0.1, 90, 0.1, 4, "дн", true, true),
@@ -245,6 +251,8 @@ namespace PlantForge
                     Ang("droop", "Провисание", "bend", -60, 180, 1, 35, vary: true, curve: true),
                     Num("curl", "Загиб краёв", "bend", -1, 1, 0.01, 0.05),
                     Num("wave", "Волнистость края", "bend", 0, 1, 0.01, 0.1, hint: "Крупная волна — геометрией вблизи, мелкая рябь — шейдером"),
+                    Ang("petioleBend", "Изгиб черешка", "bend", -90, 150, 1, 0, vary: true, curve: true, hint: "Черешок дугой: плюс — выгибается наружу и вниз, как под весом пластины; минус — вверх"),
+                    Ang("bladeAngle", "Наклон пластины", "bend", -90, 150, 1, 0, vary: true, curve: true, hint: "Излом между черешком и пластиной: плюс — пластина опускается (монстера, антуриум), 90° — лежит поперёк черешка (кувшинка, настурция)"),
 
                     Int("cluster", "Листьев на карточке", "form", 1, 15, 1, "Больше 1 — веточка-карточка: шейдер рисует на ней столько листочков (форма, зубчики, жилки — от этого листа), а полигонов как у одного листа. Длина и ширина — всей веточки"),
                     Int("teeth", "Зубчики по краю", "edge", 0, 60, 0, "Контур рисует шейдер: сколько угодно зубчиков, лопастей и выемок — ни одного лишнего полигона"),
@@ -252,7 +260,29 @@ namespace PlantForge
                     Int("lobes", "Лопасти", "edge", 0, 9, 0, "Глубокие выемки по краю, как у дуба"),
                     Num("lobeDepth", "Глубина лопастей", "edge", 0.01, 0.95, 0.01, 0.4).Show(WhenPositive("lobes")),
                     Num("notch", "Выемка на кончике", "edge", 0, 1, 0.01, 0),
-                    Num("heart", "Сердцевидное основание", "edge", 0, 1, 0.01, 0),
+                    Num("acumen", "Оттянутый кончик", "edge", 0, 1, 0.01, 0, vary: true, hint: "Кончик вытянут в узкий хвостик — как у фикуса священного и многих тропических листьев"),
+                    Num("heart", "Ушки у основания", "edge", 0, 1, 0.01, 0, vary: true, curve: true, hint: "Пластина заходит за черешок двумя лопастями — сердцевидный лист. Черешок прикреплён в выемке между ушками"),
+                    Num("heartShape", "Острые ушки", "edge", 0, 1, 0.01, 0, hint: "0 — округлые (сердцевидный лист), 1 — длинные острые: стреловидный лист (алоказия, стрелолист)").Show(WhenPositive("heart")),
+                    Ang("heartAngle", "Ушки врозь", "edge", 0, 100, 1, 20, hint: "0° — острые ушки смотрят назад, 90° — в стороны (копьевидный лист)").Show(WhenAllPositive("heart", "heartShape")),
+                    Num("sinus", "Выемка у черешка", "edge", 0, 1, 0.01, 0.3, hint: "Насколько раскрыта выемка между ушками. 0 — ушки сомкнуты и черешок приходится на середину пластины (щитовидный лист — кувшинка, настурция: поставь «Наклон пластины» около 90°)").Show(WhenPositive("heart")),
+                    Int("palm", "Пальчатые лопасти", "edge", 0, 4, 0, "Пары боковых лопастей веером от черешка: 1 — трёхлопастный лист (плющ, инжир), 2 — пятилопастный (клён), больше — веер"),
+                    Ang("palmSpread", "Раскрытие лопастей", "edge", 15, 150, 1, 60, hint: "Угол крайних лопастей от средней").Show(WhenPositive("palm")),
+                    Num("palmDepth", "Глубина между лопастями", "edge", 0, 1, 0.01, 0.5, vary: true, hint: "0 — лопасти едва намечены, 1 — лист рассечён до черешка").Show(WhenPositive("palm")),
+                    Num("palmLen", "Длина боковых лопастей", "edge", 0.2, 1.2, 0.01, 0.8, hint: "Крайние лопасти в долях средней").Show(WhenPositive("palm")),
+
+                    Int("splits", "Разрезы", "cuts", 0, 30, 0, "С каждой стороны: разрезы от края к средней жилке вдоль боковых жилок — монстера, филодендрон. С кривой ∿ — у нижних листьев меньше", true, true),
+                    Num("splitDepth", "Глубина разрезов", "cuts", 0, 1, 0.01, 0.6, vary: true, curve: true, hint: "Доля пути от края к средней жилке").Show(WhenPositive("splits")),
+                    Num("splitWidth", "Ширина разрезов", "cuts", 0, 1, 0.01, 0.4, hint: "У края разрез шире, к жилке сужается").Show(WhenPositive("splits")),
+                    Int("holes", "Отверстия", "cuts", 0, 30, 0, "С каждой стороны: отверстия между боковыми жилками — монстера, монстера Адансона. При том же числе, что разрезов, лежат на их продолжении", true, true),
+                    Num("holeSize", "Размер отверстий", "cuts", 0, 1, 0.01, 0.5, vary: true, curve: true).Show(WhenPositive("holes")),
+                    Num("holePos", "Отверстия от жилки", "cuts", 0, 1, 0.01, 0.35, hint: "0 — у средней жилки, 1 — у края").Show(WhenPositive("holes")),
+                    Num("holeLen", "Вытянутость отверстий", "cuts", 0, 1, 0.01, 0.5, hint: "Вдоль боковых жилок: 0 — круглые, 1 — длинные щели").Show(WhenPositive("holes")),
+                    Num("cutJitter", "Неравномерность", "cuts", 0, 1, 0.01, 0.35, hint: "Разрезы разной глубины и ширины, отверстия разного размера, некоторых нет — у каждого листа по-своему").Show(WhenAnyPositive("splits", "holes")),
+
+                    Int("veinCount", "Боковых жилок", "veins", 0, 40, 0, "С каждой стороны. 0 — сами: по разрезам, если они есть, иначе 8"),
+                    Ang("veinAngle", "Угол жилок", "veins", 10, 85, 1, 50, hint: "Угол боковых жилок к средней. По ним же идут разрезы и отверстия"),
+                    Num("veinCurve", "Изгиб жилок", "veins", 0, 1, 0.01, 0.3, hint: "У края жилки загибаются к кончику"),
+                    Num("relief", "Рельеф", "veins", 0, 1, 0.01, 0, hint: "Пластина вздута между жилками, вдоль средней жилки — желобок. Только светом, ни одного полигона"),
 
                     Num("delay", "Задержка появления", "growth", 0, 30, 0.05, 0.1, "дн", true, true),
                     Num("duration", "Время роста", "growth", 0.1, 30, 0.1, 1.4, "дн", true),
@@ -264,7 +294,7 @@ namespace PlantForge
                     Num("tipAmount", "Сколько кончика окрашено", "color", 0, 1, 0.01, 0),
                     Num("edgeTint", "Окраска по краю", "color", 0, 1, 0.01, 0, hint: "Цвет кончика заходит на края пластины и густеет к кончику — как розовая кайма у эхеверии"),
                     Num("youth", "Молодой цвет у взрослого", "color", 0, 1, 0.01, 0, curve: true, hint: "Доля цвета «Молодой лист», которая остаётся у выросшего листа. С кривой по положению — светлые молодые листья в центре розетки или у верхушки"),
-                    Num("veins", "Жилки", "color", 0, 1, 0.01, 0.5),
+                    Num("veins", "Заметность жилок", "veins", 0, 1, 0.01, 0.5),
                 }.Concat(Surface(0, "Восковой глянец пластины: у большинства листьев ноль, у толстых гладких — немного", false)).Concat(new[]
                 {
                     Num("shade", "Тень внутри кроны", "surface", 0, 1, 0.01, 0, hint: "Листья в глубине кроны, у ствола и смотрящие вниз темнее, снаружи и сверху — светлее. Крона читается объёмной; стоит ноль полигонов"),
@@ -385,14 +415,16 @@ namespace PlantForge
         public static IEnumerable<ParamDef> ParamDefs(string type, bool isRoot) =>
             isRoot ? Types[type].prms : Placement.Concat(Types[type].prms);
 
-        static readonly Dictionary<string, ParamDef> defCache = new Dictionary<string, ParamDef>();
+        // тип → ключ → описание; без склейки строк: параметр читается на каждый орган, а их тысячи
+        static readonly Dictionary<string, Dictionary<string, ParamDef>> defCache = new Dictionary<string, Dictionary<string, ParamDef>>();
         public static ParamDef FindDef(string type, string key)
         {
-            string ck = type + "." + key;
-            if (defCache.TryGetValue(ck, out var d)) return d;
+            string tk = type ?? "";
+            if (!defCache.TryGetValue(tk, out var byKey)) defCache[tk] = byKey = new Dictionary<string, ParamDef>();
+            if (byKey.TryGetValue(key, out var d)) return d;
             d = Placement.FirstOrDefault(p => p.key == key);
-            if (d == null && Types.TryGetValue(type, out var T)) d = T.prms.FirstOrDefault(p => p.key == key);
-            defCache[ck] = d;
+            if (d == null && type != null && Types.TryGetValue(type, out var T)) d = T.prms.FirstOrDefault(p => p.key == key);
+            byKey[key] = d;
             return d;
         }
 

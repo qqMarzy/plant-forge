@@ -1,0 +1,61 @@
+{
+ "format": "plant-forge/species@1",
+ "id": "leaf-tomato",
+ "name": "Лист · простой (томат)",
+ "about": "Образец листа для проверки генератора 0.7",
+ "root": {
+  "id": "tomato-st",
+  "type": "axis",
+  "name": "Черенок",
+  "params": {
+   "length": 0.1,
+   "internodes": 1,
+   "thickness": 0.008,
+   "tip": 0.7,
+   "cap": 0.3,
+   "curvature": 0,
+   "gravity": 0,
+   "delay": 0,
+   "duration": 1,
+   "colorBase": "#55703c",
+   "color": "#5f7a42",
+   "colorYoung": "#7a9550",
+   "sway": 0
+  },
+  "children": [
+   {
+    "id": "tomato-lf",
+    "type": "leaf",
+    "name": "Лист",
+    "params": {
+     "attach": "tip",
+     "count": 1,
+     "angle": 72,
+     "length": 0.34,
+     "petiole": 0.1,
+     "petioleWidth": 0.0032,
+     "width": 0.44,
+     "widest": 0.4,
+     "pointy": 0.55,
+     "thickness": 0.02,
+     "fold": 0.0,
+     "droop": 6,
+     "curl": 0.0,
+     "wave": 0.0,
+     "veins": 0.6,
+     "delay": 0,
+     "duration": 1.0,
+     "sway": 0.0,
+     "color": "#3f6a32",
+     "colorLight": "#7fa060",
+     "colorYoung": "#8db560",
+     "teeth": 7,
+     "teethDepth": 0.17,
+     "lobes": 2,
+     "lobeDepth": 0.14
+    },
+    "children": []
+   }
+  ]
+ }
+}

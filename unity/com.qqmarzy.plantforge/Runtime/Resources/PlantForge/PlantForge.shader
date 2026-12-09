@@ -44,7 +44,7 @@ Shader "PlantForge/Plant"
             PFVaryings o = (PFVaryings)0;
             o.positionCS = TransformWorldToHClip(P);
             o.positionWS = P; o.normalWS = N; o.color = v.color.rgb; o.uv = v.uv0.xy; o.kindRnd = v.uv0.zw;
-            o.sh = v.sh; o.sh2 = v.sh2; o.R = R; o.U = U; o.V = V; o.part = float2(v.flex.z, v.color.a);
+            o.sh = v.sh; o.sh2 = v.sh2; o.sh3 = v.sh3; o.R = R; o.U = U; o.V = V; o.part = float2(v.flex.z, v.color.a);
             o.extra = float4(P, 0);
             return o;
         }

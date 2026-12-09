@@ -47,7 +47,7 @@ namespace PlantForge
     {
         /// <summary>Версия генератора формы. Одинаковые вид, зерно и возраст дают одинаковый меш при одной версии;
         /// растёт, когда меняется то, как собирается форма (тогда сохранённые растения могут выглядеть иначе).</summary>
-        public const int GeneratorVersion = 7;     // 7 — 0.6.1: поверхность органа в альфе цвета вершины, разброс цвета и тень кроны у осей и плодов
+        public const int GeneratorVersion = 8;     // 8 — 0.7: форма листа из лопастей (ушки, пальчатые, вырезы, отверстия), сужение верхушек, плавное отхождение веток
 
         /// <summary>Возраст, в котором меряется размер растения (от размера зависят выбор уровня и детализация меша):
         /// возраст, округлённый вверх до шага в 2 % основного периода роста. Так размер — функция возраста, а не
@@ -331,7 +331,7 @@ namespace PlantForge
         struct At { public V3 p, t, n, b; public double r, fx; }
 
         // ---------- ось: стебель / ветка / ствол / тело кактуса / лоза ----------
-        static void BuildAxis(Ctx ctx, AxisOrgan o, V3 P0, V3 d0, V3 n0, double rMax, double fxBase)
+        static void BuildAxis(Ctx ctx, AxisOrgan o, V3 P0, V3 d0, V3 n0, double rMax, double fxBase, V3 tan0 = default)
         {
             double age = ctx.age, pxm = ctx.pxm, err = ctx.err;
             var B = ctx.B;
@@ -356,12 +356,35 @@ namespace PlantForge
             if (rMax != 0) r0 = Math.Min(r0, rMax * 0.68);
             double r1 = Math.Min(o.radius * o.tip * M.Lerp(0.6, 1, sp) * emerge, r0 * Math.Max(1, o.tip));
             double total = Math.Max(cur, 1e-5);
+            // верхушка: если на ней сидит лист или ветка — ось сужается к его черешку (без «среза» вокруг);
+            // если пусто — сужается в почку («Заострённая верхушка»)
+            // (ещё не появившийся орган на верхушке — почка: она тоже сужается)
+            bool tipKid = false;
+            double tipTo = -1;
+            if (m == n)
+                foreach (var kd in o.kids)
+                {
+                    if (kd.seg != n - 1 || kd.frac != 1 || age <= kd.o.birth) continue;
+                    tipKid = true;
+                    if (kd.angle >= 0.6) continue;
+                    if (kd.o is LeafOrgan lk) tipTo = Math.Max(tipTo, M.Clamp(lk.petiole > 0 ? lk.petioleWidth : r1 * 0.5, r1 * 0.35, r1));
+                    else if (kd.o is AxisOrgan ak) tipTo = Math.Max(tipTo, AxisBaseR(ctx, ak) * 1.15);
+                }
+            double tipLen = Math.Min(total * 0.3, Math.Max(r1 * 3.5, total * 0.03));
+            // заострение — у тонких осей; толстое тело (кактус, короткий стебель розетки) и рёбра остаются с куполом
+            double pointK = tipKid || o.ribs > 0 ? 0 : o.point * M.Smooth((total / Math.Max(r0, 1e-6) - 6) / 10);
             double OwnR(double arcA)
             {
                 double t = M.Clamp01(arcA / total);
                 double r = r1 + (r0 - r1) * Math.Pow(1 - t, 0.8);
                 if (o.profile != null && o.profile.Count > 0) r *= Math.Max(0.02, M.EvalCurve(o.profile, t));
                 if (o.flare != 0) r *= 1 + o.flare * Math.Exp(-arcA / Math.Max(0.01, o.radius * 1.2));
+                if (arcA > total - tipLen)
+                {
+                    double q = M.Smooth((arcA - (total - tipLen)) / tipLen);
+                    if (tipTo > 0) r = M.Lerp(r, Math.Min(r, tipTo), q);
+                    else if (pointK > 0) r *= 1 - 0.8 * pointK * q;
+                }
                 return r;
             }
 
@@ -452,6 +475,12 @@ namespace PlantForge
             // касательные в узлах и число отрезков в каждом междоузлии — по пикселям
             var tg = new V3[m + 1];
             for (int i = 0; i <= m; i++) tg[i] = i == 0 ? M.Norm(d0 + dirs[0], dirs[0]) : (i < m ? M.Norm(dirs[i - 1] + dirs[i], dirs[i]) : dirs[m - 1]);
+            // плавное отхождение: ветка выходит почти вдоль родителя и дугой уходит на свой угол
+            if (o.smoothJoin > 0 && M.Dot(tan0, tan0) > 0.5)
+            {
+                double kj = 0.75 * o.smoothJoin;
+                tg[0] = M.Norm(tg[0] * (1 - kj) + tan0 * kj, tg[0]);
+            }
             var S = new int[m]; var nodeIdx = new List<int> { 0 };
             for (int i = 0; i < m; i++)
             {
@@ -508,7 +537,7 @@ namespace PlantForge
                 fx.Add(fxBase + arcs[j] * o.sway * 0.9);
             }
             double rLast = rads[rads.Count - 1];
-            double capH = rLast * (0.35 + 0.75 * o.cap);
+            double capH = tipTo > 0 ? rLast * 0.3 : rLast * (0.35 + 0.75 * o.cap + 1.4 * pointK);
             capH = D(ctx, capH > 0) ? Math.Max(capH, 1e-7) : 0;
             double ribDepthPx = o.ribs > 0 ? maxR * o.ribDepth * pxm : 0;
             bool realRibs = !ctx.measure && D(ctx, ribDepthPx >= PX_ribs);
@@ -528,7 +557,17 @@ namespace PlantForge
                 };
                 if (D(ctx, rPx < PX_tube))
                 {
-                    if (D(ctx, arc * pxm >= 1.5 && rPx >= 0.3)) Emit.Ribbon(B, T.cs, T.ts, T.rads, T.cols, T.fx, T.arcs, o.rnd);
+                    if (D(ctx, arc * pxm >= 1.5 && rPx >= 0.3))
+                    {
+                        // кончик ленты — ещё одна точка за концом: сужение вместо обрыва (у трубки это купол)
+                        if (capH > 0)
+                        {
+                            int L = T.cs.Count - 1;
+                            T.cs.Add(M.Madd(T.cs[L], T.ts[L], capH * 0.85)); T.ts.Add(T.ts[L]); T.rads.Add(T.rads[L] * 0.35);
+                            T.cols.Add(T.cols[L]); T.fx.Add(T.fx[L]); T.arcs.Add(T.arcs[L] + capH * 0.85);
+                        }
+                        Emit.Ribbon(B, T.cs, T.ts, T.rads, T.cols, T.fx, T.arcs, o.rnd);
+                    }
                 }
                 else
                 {
@@ -606,13 +645,14 @@ namespace PlantForge
                             else if (ka.gravity < 0 && at.p.z - ctx.wallZ < 0.25) d2 = KeepOut(dir, V3.Z, 0.7);   // гроздь висит перед листвой
                         }
                         // развилка на верхушке: ветка начинается внутри ствола, сбоку от оси — плавная «рогатка»
-                        BuildAxis(ctx, ka, atTip ? M.Madd(M.Madd(at.p, O, sr * 0.32), A, -sr * 0.45) : M.Madd(at.p, O, sr * 0.15), d2, O, at.r, at.fx);
+                        BuildAxis(ctx, ka, atTip ? M.Madd(M.Madd(at.p, O, sr * 0.32), A, -sr * 0.45) : M.Madd(at.p, O, sr * 0.15), d2, O, at.r, at.fx, A);
                         break;
                     }
                     case LeafOrgan lo:
                         // листья длинной плети (плющ, лоза) собираются в облака отдельно от соседних плетей — плети не сливаются в пятно
                         ctx.leafAxis = (o.climb > 0 && o.finalLen > ctx.cell) || o.finalLen > ctx.cell * 2.5 ? o.seed.ToString(CultureInfo.InvariantCulture) : null;
-                        BuildLeaf(ctx, lo, hasBase ? bse : at.p, hasBase ? at.r * 0.3 : sr, A, O, kd.angle, at.fx);
+                        // лист на верхушке почти вдоль оси — её продолжение: черешок начинается толщиной верхушки
+                        BuildLeaf(ctx, lo, hasBase ? bse : at.p, hasBase ? at.r * 0.85 : sr, A, O, kd.angle, at.fx, atTip && hasBase && kd.angle < 0.6 ? at.r : 0);
                         ctx.leafAxis = null;
                         break;
                     case FlowerOrgan fo:
@@ -838,7 +878,7 @@ namespace PlantForge
                     ns.Add(nn); bs.Add(M.Cross(ts[j], nn));
                 }
                 B.Mat(Kind.SOLID, rnd, new double[] { 0, 0, 0.15, 0 });
-                Emit.Tube(B, new TubeData { cs = cs, ts = ts, ns = ns, bs = bs, rads = rads, cols = cols, fx = fx, arcs = arcs }, D(ctx, RingSegs(rMax * pxm, err, 3, 8)), 0, 0, 0, 0, 0);
+                Emit.Tube(B, new TubeData { cs = cs, ts = ts, ns = ns, bs = bs, rads = rads, cols = cols, fx = fx, arcs = arcs }, D(ctx, RingSegs(rMax * pxm, err, 3, 14)), 0, 0, 0, 0, 0);
                 return;
             }
             // тонкая: только черешок лентой (жилку дорисует шейдер листа); тоньше ~0.8 px его за листом не видно
@@ -860,8 +900,26 @@ namespace PlantForge
             }
         }
 
+        // форма листа 0.7 так, как её увидит шейдер (после упаковки), с таблицей охвата — один раз на лист
+        static LeafShape LeafShapeOf(LeafOrgan o)
+        {
+            var S = o.shape;
+            if (S != null) return S;
+            S = new LeafShape
+            {
+                A = o.shapeA, B = o.shapeB, acumen = LeafShape.Quant(o.acumen, 0, 1), asp = LeafShape.QuantAsp(o.width),
+                heart = LeafShape.Quant(o.heart, 0, 1), hShape = LeafShape.Quant(o.hShape, 0, 1),
+                hAng = LeafShape.Quant(o.hAng * 180 / Math.PI, 0, 100) * Math.PI / 180, sinus = LeafShape.Quant(o.sinus, 0, 1),
+                palm = Math.Min(o.palm, 4), spread = LeafShape.Quant(o.palmSpread * 180 / Math.PI, 15, 150) * Math.PI / 180,
+                pDepth = LeafShape.Quant(o.palmDepth, 0, 1), pLen = LeafShape.Quant(o.palmLen, 0.2, 1.2),
+            };
+            if (!S.Simple) S.Prepare();
+            o.shape = S;
+            return S;
+        }
+
         // ---------- лист ----------
-        static void BuildLeaf(Ctx ctx, LeafOrgan o, V3 nodeP, double stemR, V3 A, V3 O, double angle, double fxBase)
+        static void BuildLeaf(Ctx ctx, LeafOrgan o, V3 nodeP, double stemR, V3 A, V3 O, double angle, double fxBase, double contR = 0)
         {
             double age = ctx.age, pxm = ctx.pxm, err = ctx.err;
             var B = ctx.B;
@@ -870,7 +928,7 @@ namespace PlantForge
             if (D(ctx, total < 1e-4)) return;
             Begin(ctx, o, false);
             double phi = M.Lerp(0.2, angle + o.angJ, M.Smooth(g * 1.15));
-            V3 start = M.Madd(nodeP, O, stemR * 0.2);          // основание — внутри стебля
+            V3 start = contR > 0 ? nodeP : M.Madd(nodeP, O, stemR * 0.2);          // основание — внутри стебля (продолжение — на верхушке)
             V3 dir = M.Norm(A * Math.Cos(phi) + O * Math.Sin(phi));
             dir = M.Norm(KeepAbove(dir, start, total * 0.8, FLOOR + 0.004), dir);
             V3 side0 = M.Norm(M.Cross(A, O), M.Perp(dir));
@@ -885,32 +943,37 @@ namespace PlantForge
             }
             side0 = M.Norm(side0 - dir * M.Dot(side0, dir), M.Perp(dir));
             double pl = total * o.petiole;
-            double pr = Math.Min(o.petioleWidth, stemR * 0.42) * Math.Sqrt(g);
-            // черешок: выходит из стебля почти вдоль него и плавно отгибается к листу
-            V3 bladeStart = M.Madd(start, dir, stemR * 0.6);
+            double pr = Math.Min(o.petioleWidth, contR > 0 ? contR : stemR * 0.42) * Math.Sqrt(g);
+            // черешок: выходит из стебля почти вдоль него и плавно отгибается к листу; с изгибом — дугой.
+            // «Наклон пластины» — излом на конце черешка: пластина идёт под углом к нему
+            V3 bladeStart = M.Madd(start, dir, stemR * 0.6), bdir = dir;
+            double pBend = o.petioleBend * M.Smooth(g), gen = o.bladeAngle * M.Smooth(g);
             List<V3> petCs = null, petTs = null;
             if (D(ctx, pl > 1e-4 && pr > 1e-5))
             {
-                V3 pEnd = M.Madd(start, dir, pl + stemR * 0.8);
-                double span = M.Len(pEnd - start);
-                HermiteCurve(ctx, start, M.Norm(A * 0.55 + dir * 0.45) * span, pEnd, dir * span, 4, out petCs, out petTs);
-                bladeStart = pEnd;
+                double span = pl + stemR * 0.8;
+                V3 dEnd = M.Rot(dir, side0, pBend), dCh = M.Rot(dir, side0, pBend * 0.5);
+                double chord = Math.Abs(pBend) > 1e-3 ? span * Math.Sin(pBend / 2) / (pBend / 2) : span;
+                V3 pEnd = M.Madd(start, dCh, chord);
+                HermiteCurve(ctx, start, M.Norm(A * 0.55 + dir * 0.45) * span, pEnd, dEnd * span, 12, out petCs, out petTs);
+                bladeStart = pEnd; bdir = dEnd;
             }
+            if (gen != 0) bdir = M.Rot(bdir, side0, gen);
             double bl = Math.Max(1e-4, total - pl);
             double wid = bl * o.width * M.Lerp(0.35, 1, M.Smooth(g));
-            if (ctx.measure) { B.Grow(start, pr * 2); B.Grow(bladeStart, wid); B.Grow(M.Madd(bladeStart, dir, bl), wid); return; }
+            if (ctx.measure) { B.Grow(start, pr * 2); B.Grow(bladeStart, wid); B.Grow(M.Madd(bladeStart, bdir, bl), wid * 1.6); return; }
 
             double lenPx = bl * pxm, widPx = wid * pxm;
             if (D(ctx, lenPx < PX_min)) return;
             double young = M.Clamp01((1 - g) * 0.8 + o.tint + o.youth);
             V3 baseCol = M.MixC(o.col, o.young, young);
-            if (o.shade > 0) baseCol = M.ScaleC(baseCol, 1 - o.shade * 0.6 * (1 - Exposure(ctx, M.Madd(bladeStart, dir, bl * 0.5), dir)));
+            if (o.shade > 0) baseCol = M.ScaleC(baseCol, 1 - o.shade * 0.6 * (1 - Exposure(ctx, M.Madd(bladeStart, bdir, bl * 0.5), bdir)));
             void FxLeaf(double u, out double fb, out double ff) { fb = fxBase + (pl + u * bl) * o.sway * 0.3; ff = u * o.sway; }
             // мелкий лист (или веточка-карточка, чьи листочки уже мельче ~4 px) — в облако листвы
             if (D(ctx, lenPx < PX_leafCluster * ctx.cluster * (o.cluster > 1 ? 2.8 : 1)))
             {
                 FxLeaf(0.5, out double fbh, out _);
-                AddFoliage(ctx, M.Madd(bladeStart, dir, bl * 0.5), bl, bl * wid * 1.3 * (o.cluster > 1 ? 0.8 : 1), baseCol, o.light, fbh, o.pi);
+                AddFoliage(ctx, M.Madd(bladeStart, bdir, bl * 0.5), bl, bl * wid * 1.3 * (o.cluster > 1 ? 0.8 : 1), baseCol, o.light, fbh, o.pi);
                 return;
             }
             double round = M.Clamp((o.thickness - 0.06) / 0.14, 0, 1);
@@ -920,7 +983,7 @@ namespace PlantForge
             // веточка-карточка: шейдер рисует на ней o.cluster листочков
             if (o.cluster > 1)
             {
-                Emit.BladeStrip(B, bladeStart, dir, side0, new BladeOpts
+                Emit.BladeStrip(B, bladeStart, bdir, side0, new BladeOpts
                 {
                     rows = D(ctx, ArcSegs(lenPx, Math.Abs(bend) + Math.Abs(o.twist * g) * 0.5, err * 2.5, 5)), cols = 2, full = true,
                     len = bl, wid = wid, bend = bend, bendPow = 1.4, lateral = o.lateral * g, twist = o.twist * g,
@@ -930,10 +993,15 @@ namespace PlantForge
                 });
                 return;
             }
-            int rows = ArcSegs(lenPx, Math.Abs(bend) + Math.Abs(o.lateral * g) + Math.Abs(o.twist * g) * 0.5, err, 10);
+            // форма 0.7 (кроме мясистых листьев: у них вблизи — линза старой формы): контур из лопастей, вырезы, отверстия
+            bool v2 = round <= 0;
+            LeafShape S = v2 ? LeafShapeOf(o) : null;
+            int rows = ArcSegs(lenPx, Math.Abs(bend) + Math.Abs(o.lateral * g) + Math.Abs(o.twist * g) * 0.5, err, v2 ? 16 : 10);
             // волна края: крупной геометрией — только когда рядов хватает; мелкую рябь рисует шейдер
             double wave = o.wave * 0.6 * M.Smooth(g);
             if (wave * widPx > 6 && lenPx > 150) rows = Math.Max(rows, 6);
+            // крупный лист вблизи: ряды чаще — изгиб и волна без граней
+            if (v2 && lenPx > 220) rows = Math.Max(rows, Math.Min(18, (int)(lenPx / 55)));
             rows = D(ctx, rows);
             if (rows < 5) wave = 0;
             double tipA = o.tipAmount, edgeA = o.edgeTint;
@@ -979,7 +1047,7 @@ namespace PlantForge
                 // кайма по вершинам сечения: при редком сечении крайние вершины занимают большую долю поверхности — кайма слабее
                 double les = lsegs >= 12 ? 1 : lsegs >= 8 ? 0.55 : 0.25;
                 colRows = lrows;
-                Emit.Lens(B, bladeStart, dir, side0, new LensOpts
+                Emit.Lens(B, bladeStart, bdir, side0, new LensOpts
                 {
                     rows = lrows, segs = lsegs,
                     len = bl, wid = wid, thick = thick, A = o.shapeA, Bx = o.shapeB, heart = o.heart, bend = bend, bendPow = 1.6, twist = o.twist * g,
@@ -993,19 +1061,31 @@ namespace PlantForge
             double curlPx = (Math.Abs(curl) + wave * 0.5) * widPx;
             int cols = Math.Abs(fold) * widPx > 3 * err || curlPx > 3 * err || dome * widPx > 3 * err ? 3 : 2;
             if (widPx > 30 && (Math.Abs(curl) + Math.Abs(fold) * 0.5 + dome) * widPx > 7 * err) cols = 5;
+            // крупный лист вблизи: столбцов больше — выгиб, загиб краёв и волна без граней (лопасти шире — ещё больше)
+            if (v2 && cols == 5)
+            {
+                double wPx = widPx * (S.Simple ? 1 : Math.Max(1, S.YMax / Math.Max(S.asp, 1e-3) * 0.6));
+                if (wPx > 110) cols = wPx > 420 ? 13 : wPx > 280 ? 11 : wPx > 180 ? 9 : 7;
+            }
             cols = D(ctx, cols);
             edgeCols = cols; colRows = rows;
-            var blade = Emit.BladeStrip(B, bladeStart, dir, side0, new BladeOpts
+            double rnd10 = M.JsRound(M.Clamp(0.45 + Math.Abs(fold) * 0.4, 0, 1) * 10) + Math.Min(0.99, o.veins);
+            var blade = Emit.BladeStrip(B, bladeStart, bdir, side0, new BladeOpts
             {
                 rows = rows, cols = cols, len = bl, wid = wid, bend = bend, bendPow = 1.6, lateral = o.lateral * g, twist = o.twist * g, asym = o.asym,
                 fold = fold, cup = -dome, curl = curl, wave = wave, waveFreq = 7, wavePhase = o.phase,
                 fx = FxLeaf, color = Color, rnd = o.rnd, floor = LeafFloor,
                 sh = new[] { o.shapeA, o.shapeB, o.teethCode, o.lobeCode },
-                sh2 = new[] { o.notch, Math.Min(0.99, o.wave * 0.9), o.heart, M.JsRound(M.Clamp(0.45 + Math.Abs(fold) * 0.4, 0, 1) * 10) + Math.Min(0.99, o.veins) },
+                sh2 = v2 ? new[] { LeafShape.PackVeins(o.notch, o.veinCount, o.veinAngle * 180 / Math.PI, o.veinCurve), Math.Min(0.99, o.wave * 0.9), S.PackBase(), rnd10 }
+                         : new[] { o.notch, Math.Min(0.99, o.wave * 0.9), o.heart, rnd10 },
+                sh3 = v2 ? S.PackSh3(o.relief, o.splits, o.splitDepth, o.splitWidth, o.cutJitter, o.holes, o.holeSize, o.holePos, o.holeLen) : null,
+                u0 = v2 ? S.u0 : 0, asp = v2 ? S.asp : 1,
+                cover = v2 && !S.Simple ? (Func<double, double, double>)S.CoverRange : null,
             });
             // черешок + главная жилка одной трубкой (у узких листьев злаков жилку рисует только шейдер)
             if (petCs == null && o.width < 0.15) return;
             double rv = pr > 1e-5 ? pr : Math.Min(stemR * 0.3, wid * 0.09);
+            if (v2) rv = Math.Max(rv, bl * 0.005 * Math.Sqrt(g));      // жилка видна и у листа без черешка — пластина не «висит»
             const double midLen = 0.72;
             var cs = new List<V3>(); var ts = new List<V3>(); var rads = new List<double>(); var cols2 = new List<V3>(); var fx = new List<double>();
             V3 vcol = M.MixC(o.col, o.light, 0.4);
@@ -1014,24 +1094,27 @@ namespace PlantForge
                 for (int kk = 0; kk < petCs.Count; kk++)
                 {
                     double t = (double)kk / (petCs.Count - 1);
-                    cs.Add(petCs[kk]); ts.Add(petTs[kk]); rads.Add(rv * (1 + 0.85 * Math.Pow(1 - t, 3)));
+                    cs.Add(petCs[kk]); ts.Add(petTs[kk]); rads.Add(contR > 0 ? M.Lerp(contR, rv, M.Smooth(t)) : rv * (1 + 0.85 * Math.Pow(1 - t, 3)));
                     cols2.Add(vcol); fx.Add(fxBase + t * pl * o.sway * 0.3);
                 }
             }
-            else { cs.Add(start); ts.Add(dir); rads.Add(rv * 1.6); cols2.Add(vcol); fx.Add(fxBase); }
-            int nb = blade.mids.Length - 1, petN = cs.Count;
-            for (int kk = 1; kk <= nb; kk++)
+            else { cs.Add(start); ts.Add(dir); rads.Add(contR > 0 ? Math.Max(contR, rv) : rv * 1.6); cols2.Add(vcol); fx.Add(fxBase); }
+            int z0 = blade.zero, nb = blade.mids.Length - 1, ribN = cs.Count;
+            for (int kk = z0 + 1; kk <= nb; kk++)
             {
-                double u = (double)kk / nb;
-                if (u > midLen + 1e-6 && kk > 1) break;
+                double u = blade.us[kk];
+                if (u > midLen + 1e-6 && kk > z0 + 1) break;
                 double t = Math.Min(1, u / midLen), rk = rv * M.Lerp(1, 0.12, Math.Pow(t, 0.8));
-                if (D(ctx, rk * pxm < 0.9 && kk > 1)) break;        // дальше жилка тоньше пикселя — её дорисует шейдер
-                cs.Add(blade.mids[kk]); ts.Add(blade.tans[kk]); rads.Add(rk);
+                if (D(ctx, rk * pxm < 0.9 && kk > z0 + 1)) break;        // дальше жилка тоньше пикселя — её дорисует шейдер
+                // жилка утоплена в пластину: сверху — невысокий валик, снизу — выпуклая жилка (а не палочка поверх листа)
+                double sink = v2 ? rk * 0.75 * M.Smooth(u / 0.08) : 0;
+                cs.Add(M.Madd(blade.mids[kk], blade.Ns[kk], -sink)); ts.Add(blade.tans[kk]); rads.Add(rk);
                 cols2.Add(M.MixC(vcol, baseCol, t * 0.6));
                 FxLeaf(u, out double fbu, out _);
                 fx.Add(fbu);
+                if (u <= 0.2) ribN = cs.Count;                      // тонкий черешок лентой заходит в основание пластины — без щели
             }
-            VeinTube(ctx, cs, ts, blade.Ns[0], rads, cols2, fx, o.rnd, petN);
+            VeinTube(ctx, cs, ts, blade.Ns[z0], rads, cols2, fx, o.rnd, ribN);
         }
 
         // ---------- цветок ----------

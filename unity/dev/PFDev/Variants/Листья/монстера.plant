@@ -1,0 +1,71 @@
+{
+ "format": "plant-forge/species@1",
+ "id": "leaf-monstera",
+ "name": "Лист · монстера",
+ "about": "Образец листа для проверки генератора 0.7",
+ "root": {
+  "id": "monstera-st",
+  "type": "axis",
+  "name": "Черенок",
+  "params": {
+   "length": 0.1,
+   "internodes": 1,
+   "thickness": 0.008,
+   "tip": 0.7,
+   "cap": 0.3,
+   "curvature": 0,
+   "gravity": 0,
+   "delay": 0,
+   "duration": 1,
+   "colorBase": "#55703c",
+   "color": "#5f7a42",
+   "colorYoung": "#7a9550",
+   "sway": 0
+  },
+  "children": [
+   {
+    "id": "monstera-lf",
+    "type": "leaf",
+    "name": "Лист",
+    "params": {
+     "attach": "tip",
+     "count": 1,
+     "angle": 72,
+     "length": 0.34,
+     "petiole": 0.32,
+     "petioleWidth": 0.0032,
+     "width": 0.46,
+     "widest": 0.42,
+     "pointy": 0.35,
+     "thickness": 0.02,
+     "fold": 0.0,
+     "droop": 6,
+     "curl": 0.0,
+     "wave": 0.0,
+     "veins": 0.6,
+     "delay": 0,
+     "duration": 1.0,
+     "sway": 0.0,
+     "color": "#2f5a2a",
+     "colorLight": "#5f8a4a",
+     "colorYoung": "#8db560",
+     "acumen": 0.25,
+     "heart": 0.6,
+     "sinus": 0.2,
+     "splits": 8,
+     "splitDepth": 0.7,
+     "splitWidth": 0.22,
+     "holes": 6,
+     "holeSize": 0.45,
+     "holePos": 0.22,
+     "holeLen": 0.65,
+     "veinAngle": 64,
+     "veinCurve": 0.35,
+     "cutJitter": 0.4,
+     "relief": 0.4
+    },
+    "children": []
+   }
+  ]
+ }
+}

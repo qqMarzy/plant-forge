@@ -31,6 +31,7 @@ struct PFAttributes
     float3 flex       : TEXCOORD1;   // рычаг ветра, трепет, номер части
     float4 sh         : TEXCOORD2;   // параметры формы
     float4 sh2        : TEXCOORD3;   // ещё параметры / второй цвет
+    float4 sh3        : TEXCOORD7;   // форма листа 0.7: пальчатые лопасти, вырезы, отверстия (упаковано)
     // плавный рост: та же вершина в возрасте «сейчас» (меш хранит форму «на вырост»)
     float4 morph0     : TEXCOORD4;   // положение; w = 2 — данные есть
     float4 morph1     : TEXCOORD5;   // нормаль; w — первый размер (карточка: полуширина, плод: радиус, лента: радиус)
@@ -77,6 +78,7 @@ struct PFVaryings
     float3 V          : TEXCOORD9;
     float4 extra      : TEXCOORD10;  // xyz — точка для тени (у карточек — их центр), w — туман
     nointerpolation float2 part : TEXCOORD11;      // x — номер части, y — код поверхности органа
+    nointerpolation float4 sh3 : TEXCOORD12;       // форма листа 0.7
 };
 
 float pfmod(float x, float y) { return x - y * floor(x / y); }
@@ -106,6 +108,8 @@ float bladeAlpha(float2 uv, float4 sh, float4 sh2)
     if (sh2.z > 0.0) a *= max(aa(av - sh2.z * 0.22 * (1.0 - u / 0.14), fw.y), aa(u - 0.14, fw.x));      // вырез у черешка
     return a;
 }
+#include "Packages/com.qqmarzy.plantforge/Runtime/Shaders/PlantForgeLeaf.hlsl"
+
 // веточка-карточка: n листочков поочерёдно по сторонам стебелька + верхний листочек
 float sprayAlpha(float2 uv, float4 sh, float4 sh2, float rnd, float2 fw, out float tone, out float mid)
 {
@@ -360,12 +364,20 @@ PFSurface PFEvalSurface(PFVaryings i, bool front)
     {
         float style = floor(vSh2.y * 0.5) * 2.0, wr = vSh2.y - style;   // 0 лист, 2 лепесток, 6 веточка-карточка
         float sTone = 1.0, sMid = 0.0;
-        alpha = style > 5.0 ? sprayAlpha(T, vSh, vSh2, rnd, fwidth(T), sTone, sMid) : bladeAlpha(T, vSh, vSh2);
-        float petal = style > 1.0 && style < 3.0 ? 1.0 : 0.0;
-        float u = T.x, s = style > 5.0 ? 1.0 : bladeOutline(u, vSh, vSh2), av = abs(T.y) / max(s, 0.05);
-        float vein = 0.0;
+        bool v2 = vSh2.x < 0.0;                          // лист 0.7: контур из лопастей, вырезы, отверстия, рельеф
+        float vein = 0.0, av = 0.0; float4 rel = 0.0;
         float veinS = frac(vSh2.w), roundS = floor(vSh2.w) * 0.1;
-        if (style > 5.0) { col *= sTone; vein = sMid * 0.7; av = 0.3; veinS = max(veinS, 0.5); }
+        float u = T.x, s = 1.0;
+        if (v2) pfLeafEval(T, vSh, vSh2, i.sh3, rnd, veinS, alpha, vein, rel, av);
+        else
+        {
+            alpha = style > 5.0 ? sprayAlpha(T, vSh, vSh2, rnd, fwidth(T), sTone, sMid) : bladeAlpha(T, vSh, vSh2);
+            s = style > 5.0 ? 1.0 : bladeOutline(u, vSh, vSh2);
+            av = abs(T.y) / max(s, 0.05);
+        }
+        float petal = style > 1.0 && style < 3.0 ? 1.0 : 0.0;
+        if (v2) { }
+        else if (style > 5.0) { col *= sTone; vein = sMid * 0.7; av = 0.3; veinS = max(veinS, 0.5); }
         else if (veinS > 0.0)
         {
             if (petal < 0.5)                             // лист: центральная и боковые жилки
@@ -382,13 +394,25 @@ PFSurface PFEvalSurface(PFVaryings i, bool front)
                 vein = (1.0 - smoothstep(0.06, 0.16 + fwidth(av) * 6.0, dl)) * (1.0 - smoothstep(0.1, 0.65, u)) * 0.55;
             }
         }
-        col = lerp(col, col * 1.24 + float3(0.025, 0.03, 0.0), vein * veinS);
+        col = lerp(col, col * 1.24 + float3(0.025, 0.03, 0.0), v2 ? vein : vein * veinS);
         col *= 1.0 - 0.12 * smoothstep(0.6, 1.0, av);
+        if (v2 && (rel.x != 0.0 || rel.y != 0.0))       // рельеф между жилками: градиент высоты по поверхности (лицевой стороны)
+        {
+            float3 dpdx = ddx(i.positionWS), dpdy = ddy(i.positionWS);
+            float3 r1 = cross(dpdy, N), r2 = cross(N, dpdx);
+            float det = dot(dpdx, r1);
+            float3 tU = r1 * ddx(T.x) + r2 * ddy(T.x);
+            float2 dF = float2(ddx(rel.z), ddy(rel.z)), dY = float2(ddx(rel.w), ddy(rel.w));
+            dF *= step(abs(dF), 0.5); dY *= step(abs(dY), 0.05);          // на стыке лопастей координаты скачут — там без рельефа
+            float hx = rel.x * dF.x + rel.y * dY.x, hy = rel.x * dF.y + rel.y * dY.y;
+            float3 g = (r1 * hx + r2 * hy) * (det < 0.0 ? -1.0 : 1.0) * rsqrt(max(dot(tU, tU), 1e-30));
+            N = normalize(N - g);
+        }
         if (!front) { N = -N; col = col * 1.15 + 0.015; }
         if (roundS > 0.0 && style < 3.0)                 // объём светом: пластина «скатывается» от жилки к краям
         {
             float3 Tu, Tv; uvFrame(i.positionWS, T, N, Tu, Tv);
-            float x = clamp(T.y / max(s, 0.05), -1.0, 1.0);
+            float x = v2 ? clamp(sign(T.y) * av, -1.0, 1.0) : clamp(T.y / max(s, 0.05), -1.0, 1.0);
             N = normalize(N + Tv * x * (0.35 + 0.65 * x * x) * roundS * 1.1);
             col *= 1.0 - 0.08 * roundS * x * x;
         }
@@ -511,6 +535,7 @@ float PFEvalAlpha(PFVaryings i)
     if (kind > 0.5 && kind < 1.5)
     {
         float t, m;
+        if (i.sh2.x < 0.0) return bladeAlphaV2(i.uv, i.sh, i.sh2, i.sh3, i.kindRnd.y);
         return i.sh2.y > 5.9 ? sprayAlpha(i.uv, i.sh, i.sh2, i.kindRnd.y, fwidth(i.uv), t, m) : bladeAlpha(i.uv, i.sh, i.sh2);
     }
     if ((kind > 1.5 && kind < 2.5) || kind > 3.5)

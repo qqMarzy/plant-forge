@@ -34,7 +34,7 @@ namespace PlantForge
         public const int DISK = 32;     // диск к камере, сплющенный по наклону своей оси
     }
 
-    /// <summary>Вершина растения: ровно то, что уходит в вершинный буфер Unity (100 байт).</summary>
+    /// <summary>Вершина растения: ровно то, что уходит в вершинный буфер Unity (116 байт).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct PlantVertex
     {
@@ -45,6 +45,7 @@ namespace PlantForge
         public float fb, ff, part;      // TexCoord1 (flex)
         public float s0, s1, s2, s3;    // TexCoord2
         public float t0, t1, t2, t3;    // TexCoord3
+        public float w0, w1, w2, w3;    // TexCoord7 — форма листа 0.7 (упакованные лопасти, вырезы, отверстия)
     }
 
     public sealed class MeshBuilder
@@ -55,7 +56,7 @@ namespace PlantForge
         public readonly List<int> indices = new List<int>(8192), indicesImp = new List<int>(512);
         public int part, kind;
         public double rnd;
-        public double[] sh = Z4, sh2 = Z4;
+        public double[] sh = Z4, sh2 = Z4, sh3 = Z4;
         public V3 min, max;
         public int lod;
         public double pxm, size;
@@ -104,9 +105,9 @@ namespace PlantForge
         public int Tris => (indices.Count + indicesImp.Count) / 3;
         public bool HasBounds => !double.IsInfinity(min.x);
         /// <summary>Материал для следующих вершин.</summary>
-        public void Mat(int kind, double rnd = 0, double[] sh = null, double[] sh2 = null)
+        public void Mat(int kind, double rnd = 0, double[] sh = null, double[] sh2 = null, double[] sh3 = null)
         {
-            this.kind = kind; this.rnd = rnd; this.sh = sh ?? Z4; this.sh2 = sh2 ?? Z4;
+            this.kind = kind; this.rnd = rnd; this.sh = sh ?? Z4; this.sh2 = sh2 ?? Z4; this.sh3 = sh3 ?? Z4;
         }
         public int V(V3 p, V3 n, V3 c, double fb, double ff, double u, double w)
         {
@@ -120,6 +121,7 @@ namespace PlantForge
             q.fb = (float)fb; q.ff = (float)ff; q.part = part;
             q.s0 = (float)sh[0]; q.s1 = (float)sh[1]; q.s2 = (float)sh[2]; q.s3 = (float)sh[3];
             q.t0 = (float)sh2[0]; q.t1 = (float)sh2[1]; q.t2 = (float)sh2[2]; q.t3 = (float)sh2[3];
+            q.w0 = (float)sh3[0]; q.w1 = (float)sh3[1]; q.w2 = (float)sh3[2]; q.w3 = (float)sh3[3];
             if (p.x < min.x) min.x = p.x; if (p.x > max.x) max.x = p.x;
             if (p.y < min.y) min.y = p.y; if (p.y > max.y) max.y = p.y;
             if (p.z < min.z) min.z = p.z; if (p.z > max.z) max.z = p.z;
@@ -152,10 +154,15 @@ namespace PlantForge
         public bool full;
         public FxFn fx;
         public ColorFn color;
-        public double[] sh = { 0, 0, 0, 0 }, sh2 = { 0, 0, 0, 0 };
+        public double[] sh = { 0, 0, 0, 0 }, sh2 = { 0, 0, 0, 0 }, sh3;
+        // лист 0.7: форма для охвата (null — старая формула), начало пластины позади черешка (u0 ≤ 0, ушки),
+        // ширина формы в долях длины (asp) — v вершин в долях wid, как и раньше
+        public double u0;
+        public Func<double, double, double> cover;   // охват пластины на участке [ua, ub] в долях длины (null — старая формула)
+        public double asp = 1;                         // полуширина формы в долях длины: v = y / asp
     }
 
-    public sealed class BladeResult { public V3[] mids, tans, sides, Ns; }
+    public sealed class BladeResult { public V3[] mids, tans, sides, Ns; public double[] us; public int zero; }
 
     public sealed class LensOpts
     {
@@ -246,35 +253,52 @@ namespace PlantForge
         // ---------- пластина: лист, лепесток, чашелистик ----------
         public static BladeResult BladeStrip(MeshBuilder B, V3 bse, V3 dir0, V3 side0, BladeOpts o)
         {
-            int nu = Math.Max(1, o.rows), cols = o.cols;
+            int cols = o.cols;
+            double u0 = Math.Min(0, o.u0);
+            // ряды: позади черешка (ушки) — nb рядов до u = 0, дальше nu рядов до кончика
+            int nuF = Math.Max(1, o.rows), nb = u0 < 0 ? Math.Max(1, (int)Math.Ceiling(nuF * -u0 * 0.85)) : 0;   // ушки за черешком: реже — они почти плоские
+            int nu = nb + nuF;
+            var us = new double[nu + 1];
+            for (int k = 0; k <= nu; k++) us[k] = k < nb ? u0 * (1 - (double)k / nb) : (double)(k - nb) / nuF;
             var mids = new V3[nu + 1]; var tans = new V3[nu + 1]; var sides = new V3[nu + 1];
-            V3 p = bse, d = dir0, sd = side0;
-            double step = o.len / nu, bp = o.bendPow != 0 ? o.bendPow : 1.5, den = Math.Pow(nu, bp);
-            for (int k = 0; k <= nu; k++)
+            double bp = o.bendPow != 0 ? o.bendPow : 1.5;
+            for (int k = 0; k < nb; k++) { mids[k] = M.Madd(bse, dir0, us[k] * o.len); tans[k] = dir0; sides[k] = side0; }
             {
-                mids[k] = p; tans[k] = d; sides[k] = sd;
-                if (k < nu)
+                V3 p = bse, d = dir0, sd = side0;
+                double step = o.len / nuF, den = Math.Pow(nuF, bp);
+                for (int k = 0; k <= nuF; k++)
                 {
-                    d = M.Rot(d, sd, o.bend * (Math.Pow(k + 1, bp) - Math.Pow(k, bp)) / den);
-                    if (o.lateral != 0) { V3 N = M.Norm(M.Cross(d, sd)); double a = o.lateral / nu; d = M.Rot(d, N, a); sd = M.Rot(sd, N, a); }
-                    if (o.twist != 0) sd = M.Rot(sd, d, o.twist / nu);
-                    sd = M.Norm(sd - d * M.Dot(sd, d), M.Perp(d));
-                    p = M.Madd(p, d, step);
+                    mids[nb + k] = p; tans[nb + k] = d; sides[nb + k] = sd;
+                    if (k < nuF)
+                    {
+                        d = M.Rot(d, sd, o.bend * (Math.Pow(k + 1, bp) - Math.Pow(k, bp)) / den);
+                        if (o.lateral != 0) { V3 N = M.Norm(M.Cross(d, sd)); double a = o.lateral / nuF; d = M.Rot(d, N, a); sd = M.Rot(sd, N, a); }
+                        if (o.twist != 0) sd = M.Rot(sd, d, o.twist / nuF);
+                        sd = M.Norm(sd - d * M.Dot(sd, d), M.Perp(d));
+                        p = M.Madd(p, d, step);
+                    }
                 }
             }
             // ширина ленты в каждом ряду — максимум контура между соседними рядами (с запасом)
             var cover = new double[nu + 1];
             for (int k = 0; k <= nu; k++)
             {
-                double m = 0;
+                if (o.cover != null)
+                {
+                    cover[k] = o.cover(k > 0 ? us[k - 1] : us[k], k < nu ? us[k + 1] : us[k]) / Math.Max(o.asp, 1e-4);
+                    continue;
+                }
+                double mm = 0;
                 for (int j = 0; j <= 8; j++)
                 {
-                    double uu = (k - 1 + j / 4.0) / nu;
-                    if (uu >= 0 && uu <= 1) m = Math.Max(m, BladeOutline(uu, o.sh[0], o.sh[1], o.sh[2], o.sh[3], o.sh2[2]));
+                    double uu = us[k] + (j / 4.0 - 1) / nuF;
+                    if (uu >= 0 && uu <= 1) mm = Math.Max(mm, BladeOutline(uu, o.sh[0], o.sh[1], o.sh[2], o.sh[3], o.sh2[2] < 0 ? 0 : o.sh2[2]));
                 }
-                cover[k] = o.full ? 1.02 : Math.Min(1.25, m * 1.04 + 0.015);
+                cover[k] = o.full ? 1.02 : Math.Min(1.25, mm * 1.04 + 0.015);
             }
-            double[] vs = cols == 2 ? new double[] { -1, 1 } : cols == 5 ? new double[] { -1, -0.5, 0, 0.5, 1 } : new double[] { -1, 0, 1 };
+            double[] vs;
+            if (cols == 2) vs = new double[] { -1, 1 };
+            else { int cc = cols % 2 == 1 ? cols : cols + 1; vs = new double[cc]; for (int j = 0; j < cc; j++) vs[j] = -1 + 2.0 * j / (cc - 1); }
             int C = vs.Length;
             double asym = o.asym, wid = o.wid;
             var G = new V3[(nu + 1) * C]; var Ns = new V3[nu + 1];
@@ -284,21 +308,21 @@ namespace PlantForge
                 Ns[k] = N;
                 for (int j = 0; j < C; j++)
                 {
-                    double v = vs[j] * cover[k], av = Math.Abs(v);
+                    double v = vs[j] * cover[k], av = Math.Abs(v), ad = Math.Min(av, 1.25), uw = M.Clamp01(us[k]);
                     double w = v * wid * (v < 0 ? 1 - asym : 1 + asym);
-                    double h = wid * (o.fold * av + o.cup * v * v - o.curl * Math.Max(0, av - 0.45) * 1.8
-                        + o.wave * av * av * Math.Sin((double)k / nu * o.waveFreq + v * 2 + o.wavePhase));
+                    double h = wid * (o.fold * ad + o.cup * ad * ad - o.curl * Math.Max(0, ad - 0.45) * 1.8
+                        + o.wave * ad * ad * Math.Sin(uw * o.waveFreq + v * 2 + o.wavePhase));
                     V3 q = M.Madd(M.Madd(mids[k], sides[k], w), N, h);
                     if (q.y < o.floor) q = new V3(q.x, o.floor, q.z);
                     G[k * C + j] = q;
                 }
             }
-            B.Mat(Kind.BLADE, o.rnd, o.sh, o.sh2);
+            B.Mat(Kind.BLADE, o.rnd, o.sh, o.sh2, o.sh3);
             int b0 = B.vc;
             for (int k = 0; k <= nu; k++)
             {
                 double fb = 0, ff = 0;
-                o.fx?.Invoke((double)k / nu, out fb, out ff);
+                o.fx?.Invoke(Math.Max(0, us[k]), out fb, out ff);
                 for (int j = 0; j < C; j++)
                 {
                     V3 du = G[Math.Min(k + 1, nu) * C + j] - G[Math.Max(k - 1, 0) * C + j];
@@ -307,7 +331,7 @@ namespace PlantForge
                     double l = M.Len(n);
                     n = l > 1e-12 ? n * (1 / l) : Ns[k];
                     double v = vs[j] * cover[k];
-                    B.V(G[k * C + j], n, o.color((double)k / nu, v, false), fb, ff, (double)k / nu, v);
+                    B.V(G[k * C + j], n, o.color(M.Clamp01(us[k]), v, false), fb, ff, us[k], v);
                 }
             }
             for (int k = 0; k < nu; k++)
@@ -316,7 +340,7 @@ namespace PlantForge
                     int a = b0 + k * C + j;
                     B.Tri(a, a + C, a + 1); B.Tri(a + 1, a + C, a + C + 1);
                 }
-            return new BladeResult { mids = mids, tans = tans, sides = sides, Ns = Ns };
+            return new BladeResult { mids = mids, tans = tans, sides = sides, Ns = Ns, us = us, zero = nb };
         }
 
         // ---------- замкнутая по кругу сетка: плоды, цветоложе, серединка ----------
